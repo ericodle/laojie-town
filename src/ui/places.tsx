@@ -1,39 +1,69 @@
+import { Fragment } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
-import { starterTown } from '../game/templates.ts';
+import { THEMES } from '../game/templates.ts';
 import * as api from '../lib/api.ts';
 import type { PlaceDoc, PlaceInfo, Profile } from '../lib/api.ts';
 import { tileIndex } from '../shared/catalog.ts';
 import { emptyPlace } from '../shared/place.ts';
 import { Problem, Sheet, useTask } from './bits.tsx';
 
-export async function buildStarterTown(): Promise<void> {
-  const street = api.newId(), tea = api.newId();
-  await api.createPlaces(starterTown(street, tea).map((p) => ({ ...p, published: true, home: false })));
-  await api.makeHome(street);
+export const MAX_STREETS = 5;
+const MAX_BUILDINGS = 8;
+
+/** Lays out a ready-made street and returns its id. The first one becomes the town's front door. */
+export async function buildStreet(theme = THEMES[0], name = theme.name, first = false): Promise<string> {
+  const id = api.newId();
+  await api.createPlaces(theme.make(id, api.newId()).map((p) => ({ ...p, name: p.id === id ? name : p.name, published: true, home: false })));
+  if (first) await api.makeHome(id);
+  return id;
+}
+
+function NewStreet({ onBuilt }: { onBuilt: (id: string) => Promise<void> }) {
+  const [theme, setTheme] = useState(THEMES[1]);
+  const [name, setName] = useState('');
+  const task = useTask();
+  return (
+    <form class="form" onSubmit={(e) => { e.preventDefault(); void task.run(async () => onBuilt(await buildStreet(theme, name.trim() || theme.name))); }}>
+      <label>Start from<select value={theme.id} onChange={(e) => setTheme(THEMES.find((t) => t.id === e.currentTarget.value) ?? THEMES[0])}>{THEMES.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></label>
+      <p class="hint">{theme.description}</p>
+      <label>Name<input maxLength={40} value={name} placeholder={theme.name} onInput={(e) => setName(e.currentTarget.value)} /></label>
+      <Problem text={task.error} />
+      <button class="primary" disabled={task.busy}>Open this street</button>
+    </form>
+  );
 }
 
 export function Places({ places, here, host, reload, onGo, onEdit, onClose }: { places: PlaceInfo[]; here: string | null; host: boolean; reload: () => Promise<void>; onGo: (id: string) => void; onEdit: (d: PlaceDoc) => void; onClose: () => void }) {
+  const [adding, setAdding] = useState(false);
   const task = useTask();
-  const create = () => onEdit({ id: api.newId(), name: 'New place', description: '', published: false, home: false, place: emptyPlace(40, 30, tileIndex('grass')) });
+  useEffect(() => { void task.run(reload); }, []);
+  const streets = places.filter((p) => !p.street);
+  const inside = (id: string) => places.filter((p) => p.street === id);
   const edit = (id: string) => task.run(async () => { const d = await api.loadPlace(id); if (!d) throw new Error('That place no longer exists'); onEdit(d); });
+  const remove = (p: PlaceInfo) => {
+    const n = inside(p.id).length;
+    if (confirm(`Delete “${p.name}”${n ? ` and the ${n === 1 ? 'building' : `${n} buildings`} on it` : ''}? This can’t be undone.`)) void task.run(async () => { await api.deletePlace(p.id); await reload(); });
+  };
+  const row = (p: PlaceInfo) => (
+    <li key={p.id} class={p.street ? 'building' : ''}>
+      <div><b>{p.name}</b>{p.home && <span class="tag">Home</span>}{!p.published && <span class="tag">Closed</span>}<p>{p.description}</p></div>
+      <span class="row">
+        {p.id === here ? <span class="tag">You’re here</span> : <button onClick={() => onGo(p.id)}>Go</button>}
+        {host && <>
+          <button disabled={task.busy} onClick={() => edit(p.id)}>Edit</button>
+          {!p.street && inside(p.id).length < MAX_BUILDINGS && <button onClick={() => onEdit({ id: api.newId(), name: 'New building', description: '', published: false, home: false, street: p.id, place: emptyPlace(20, 16, tileIndex('plank')) })}>Add building</button>}
+          {!p.home && !p.street && <button disabled={task.busy} onClick={() => task.run(async () => { await api.makeHome(p.id); await reload(); })}>Set as home</button>}
+          {!p.home && p.id !== here && !inside(p.id).some((b) => b.id === here) && <button disabled={task.busy} onClick={() => remove(p)}>Delete</button>}
+        </>}
+      </span>
+    </li>
+  );
   return (
-    <Sheet title="Places" onClose={onClose} actions={host && <button class="primary" onClick={create}>New place</button>}>
+    <Sheet title="Streets" onClose={onClose} actions={host && !adding && <button class="primary" disabled={streets.length >= MAX_STREETS} onClick={() => setAdding(true)}>New street</button>}>
+      {adding && <NewStreet onBuilt={async (id) => { await reload(); onGo(id); }} />}
       <Problem text={task.error} />
-      <ul class="list">
-        {places.map((p) => (
-          <li key={p.id}>
-            <div><b>{p.name}</b>{p.home && <span class="tag">Home</span>}{!p.published && <span class="tag">Draft</span>}<p>{p.description}</p></div>
-            <span class="row">
-              {p.id === here ? <span class="tag">You’re here</span> : <button onClick={() => onGo(p.id)}>Go</button>}
-              {host && <>
-                <button disabled={task.busy} onClick={() => edit(p.id)}>Edit</button>
-                {!p.home && <button disabled={task.busy} onClick={() => task.run(async () => { await api.makeHome(p.id); await reload(); })}>Set as home</button>}
-                {!p.home && p.id !== here && <button disabled={task.busy} onClick={() => { if (confirm(`Delete “${p.name}”? This can’t be undone.`)) void task.run(async () => { await api.deletePlace(p.id); await reload(); }); }}>Delete</button>}
-              </>}
-            </span>
-          </li>
-        ))}
-      </ul>
+      <p class="hint">Every street has its own crowd and its own chat.{host && ` You have ${streets.length} of ${MAX_STREETS}.`}</p>
+      <ul class="list">{streets.map((s) => <Fragment key={s.id}>{row(s)}{inside(s.id).map(row)}</Fragment>)}</ul>
     </Sheet>
   );
 }

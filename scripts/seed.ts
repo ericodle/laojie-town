@@ -5,7 +5,7 @@
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { starterTown } from '../src/game/templates.ts';
+import { THEMES } from '../src/game/templates.ts';
 import { DEFAULT_LOOK, type Look } from '../src/shared/look.ts';
 import { packPlace } from '../src/shared/place.ts';
 import { local } from '../town.config.ts';
@@ -46,7 +46,7 @@ await account('player', 'Player', invite.ok ? ((await invite.json()) as string) 
 const count = execFileSync('psql', [DB, '-qAtc', 'select count(*) from places'], { encoding: 'utf8' }).trim();
 if (count === '0') {
   const street = randomUUID();
-  const rows = starterTown(street, randomUUID()).map(({ place, ...p }) => ({ ...p, is_published: true, data: packPlace(place) }));
+  const rows = THEMES[0].make(street, randomUUID()).map(({ place, ...p }) => ({ ...p, is_published: true, data: packPlace(place) }));
   await must('Building the town', await call('/rest/v1/places', rows, token));
   await must('Choosing the home place', await call('/rest/v1/rpc/set_home', { place: street }, token));
   console.log('Built the starter town.');

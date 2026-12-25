@@ -67,6 +67,10 @@ Each code works once, for that address only, for 14 days. The database enforces 
 
 To hand the town over, change `TOWN_HOST` and deploy again. The former host becomes an ordinary player.
 
+### Streets
+
+A town can have up to five streets, opened from **☰ → Streets → New street**. Start from the Old Street, the Fishing Harbor, or an empty meadow. Each street has its own crowd and its own chat, and can have up to eight buildings with doors to step through. Deleting a street shows everyone out and erases its chat.
+
 ### Security notes
 
 - Every rule is enforced by the database or the server, never only in the browser. Reading the source gives nobody extra access.

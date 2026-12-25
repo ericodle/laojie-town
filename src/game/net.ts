@@ -6,6 +6,7 @@ const FINAL: Record<number, string> = {
   [CLOSE.replaced]: 'You opened the town in another window. This one is paused.',
   [CLOSE.kicked]: 'The host asked you to leave this place.',
   [CLOSE.full]: 'This place is full right now. Try again in a little while.',
+  [CLOSE.shut]: 'The host has closed this place.',
   [CLOSE.flood]: 'Too much happened at once, so you were disconnected. Reload to come back.',
   [CLOSE.denied]: 'You can’t enter this place.',
 };

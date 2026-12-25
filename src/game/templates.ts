@@ -74,7 +74,7 @@ export function oldStreet(teahouse: string): Place {
   return p;
 }
 
-export function teahouseInterior(street: string): Place {
+export function teahouseInterior(street: string, back = 'Old Street'): Place {
   const p = emptyPlace(24, 18, tileIndex('void'));
   const { fill, put } = pen(p);
   fill('plank', 3, 4, 18, 11);
@@ -89,12 +89,59 @@ export function teahouseInterior(street: string): Place {
   put('lanterns', 4, 8); put('lanterns', 13, 8);
   p.spawn = { x: 12, y: 12 };
   p.light = 'dusk';
-  p.portals.push({ x: 11, y: 14, w: 2, h: 1, to: street, label: 'Old Street' });
+  p.portals.push({ x: 11, y: 14, w: 2, h: 1, to: street, label: back });
   return p;
 }
 
-/** The two linked places every new town can start with. */
-export const starterTown = (street: string, tea: string): { id: string; name: string; description: string; place: Place }[] => [
-  { id: street, name: 'Old Street', description: 'Brick shophouses, a night market, and a temple by the river.', place: oldStreet(tea) },
-  { id: tea, name: 'Grandma’s Teahouse', description: 'Oolong, tatami, and a sleepy cat.', place: teahouseInterior(street) },
+export function harbor(shed: string): Place {
+  const p = emptyPlace(56, 40, tileIndex('grass'));
+  const { fill, put } = pen(p);
+  fill('concrete', 0, 12, 56, 9);
+  fill('asphalt', 0, 14, 56, 3);
+  fill('sand', 0, 21, 18, 6);
+  fill('boardwalk', 18, 21, 38, 3);
+  fill('water', 0, 26, 56, 14);
+  fill('water', 18, 24, 38, 2);
+  // Two piers to fish from.
+  fill('boardwalk', 26, 24, 4, 11);
+  fill('boardwalk', 42, 24, 4, 9);
+  fill('meadow', 0, 6, 10, 5);
+
+  put('shophouse', 4, 13, { v: 2, s: '漁具行', c: '#3c62b0' }); put('shophouse', 9, 13, { v: 1, s: '海產店', c: '#d94b41' });
+  put('store', 15, 13, { s: '海港超商' }); put('shophouse', 22, 13, { v: 3, s: '漁夫茶館', c: '#2f7d5b' });
+  put('temple', 30, 13, { s: '天后宮' }); put('shophouse', 41, 13, { v: 0, s: '港邊冰店', c: '#3f8f78' }); put('shophouse', 47, 13, { v: 2, s: '修船廠', c: '#8a5a3b' });
+  put('lion', 30, 14); put('lion', 37.5, 14, { flip: true }); put('burner', 33.5, 14.5);
+  for (const x of [2, 13, 28, 40, 53]) put('tree', x, 7 + (x % 3), { v: 3 });
+  for (const x of [6, 20, 34, 48]) put('lamp', x, 18.5);
+  for (const x of [8, 22, 44]) put('lanterns', x, 18.5, { v: 1 });
+  put('scooter', 12, 18); put('scooter', 46, 18, { c: '#f6c945' }); put('bicycle', 24, 18, { c: '#d94b41' });
+  put('stall', 27, 20.5, { v: 1, s: '烤香腸', c: '#d94b41' }); put('stall', 31, 20.5, { v: 0, s: '海風奶茶', c: '#3c62b0' }); put('stall', 38, 20.5, { v: 2, s: '剉冰', c: '#3f8f78' });
+  put('table', 35, 20.5); put('table', 42, 20.5); put('claw', 22, 20); put('drum', 50, 20);
+  put('board', 19, 21.5, { s: '釣魚碼頭' });
+  put('crates', 20, 23.5); put('crates', 50, 23.5); put('crates', 52, 23); put('bench', 23, 22.5); put('bench', 37, 22.5);
+  put('boat', 5, 30, { c: '#d94b41' }); put('boat', 20, 33); put('boat', 33, 29, { c: '#f6c945', flip: true }); put('boat', 48, 31, { c: '#3c62b0' });
+  put('egret', 12, 28); put('egret', 38, 34); put('rock', 2, 25); put('rock', 15, 24.5); put('flowers', 5, 9);
+  put('cat', 29, 23, { v: 2 }); put('cat', 44, 23.5, { v: 3, flip: true }); put('dog', 8, 23, { v: 1 });
+  put('skylantern', 12, 24); put('skylantern', 40, 23.5, { c: '#f6c945' });
+  p.spawn = { x: 25, y: 19 };
+  p.portals.push({ x: 23, y: 13, w: 3, h: 1, to: shed, label: 'Teahouse' });
+  return p;
+}
+
+type NewPlace = { id: string; name: string; description: string; street: string | null; place: Place };
+
+/** Ready-made streets. Each returns the street first, then its buildings. */
+export const THEMES: readonly { id: string; name: string; description: string; make: (id: string, inside: string) => NewPlace[] }[] = [
+  { id: 'old-street', name: 'Old Street', description: 'Brick shophouses, a night market, and a temple by the river.',
+    make(id, inside) { return [
+      { id, name: this.name, description: this.description, street: null, place: oldStreet(inside) },
+      { id: inside, name: 'Grandma’s Teahouse', description: 'Oolong, tatami, and a sleepy cat.', street: id, place: teahouseInterior(id) },
+    ]; } },
+  { id: 'harbor', name: 'Fishing Harbor', description: 'Two piers, bright boats, and a temple for the sea goddess.',
+    make(id, inside) { return [
+      { id, name: this.name, description: this.description, street: null, place: harbor(inside) },
+      { id: inside, name: 'Fisherman’s Teahouse', description: 'Hot tea after a cold morning at sea.', street: id, place: teahouseInterior(id, 'Harbor') },
+    ]; } },
+  { id: 'meadow', name: 'Empty Meadow', description: 'Nothing but grass. Build whatever you like.',
+    make(id) { return [{ id, name: this.name, description: 'A brand-new street.', street: null, place: emptyPlace(40, 30, tileIndex('grass')) }]; } },
 ];

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { solve, seatPose, walkPose } from '../src/art/character.ts';
-import { oldStreet, teahouseInterior } from '../src/game/templates.ts';
+import { harbor, oldStreet, teahouseInterior } from '../src/game/templates.ts';
 import { PROP_KINDS, propDef, type PropKind } from '../src/shared/catalog.ts';
 import { cleanPose, mirrorPose, REST } from '../src/shared/gesture.ts';
 import { actOf, animOf, isRide, nearest, parseSpot, seatAt, spotOf } from '../src/shared/interact.ts';
@@ -44,7 +44,7 @@ describe('using scenery', () => {
     expect(blocked(buildMask(p), 96, 76)).toBe(true);
     expect(blocked(buildMask(p, new Set([o])), 96, 76)).toBe(false);
   });
-  it.each<[string, Place]>([['old street', oldStreet('a')], ['teahouse', teahouseInterior('a')]])('%s has no usable scenery out of reach', (_n, p) => {
+  it.each<[string, Place]>([['old street', oldStreet('a')], ['harbor', harbor('a')], ['teahouse', teahouseInterior('a')]])('%s has no usable scenery out of reach', (_n, p) => {
     const m = buildMask(p);
     for (const o of p.props) {
       const { use, w } = propDef(o.k);

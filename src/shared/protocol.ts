@@ -7,7 +7,7 @@ export const PING = 'ping';
 export const PONG = 'pong';
 
 /** WebSocket close codes the client treats as final (no automatic reconnect). */
-export const CLOSE = { replaced: 4001, kicked: 4002, full: 4003, denied: 4004, flood: 4006 } as const;
+export const CLOSE = { replaced: 4001, kicked: 4002, full: 4003, denied: 4004, shut: 4005, flood: 4006 } as const;
 
 /** Direction of travel: each axis is -1, 0 or 1. `f` is the facing index from FACINGS and `c` is 1 while crouching. */
 export type Motion = { x: number; y: number; dx: number; dy: number; f: number; c: number };

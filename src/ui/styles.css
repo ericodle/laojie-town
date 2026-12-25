@@ -181,3 +181,4 @@ a.button { display: inline-flex; align-items: center; font-weight: 600; min-heig
 .grow { flex: 1 1 220px; }
 .invitation { margin: 14px 3px; padding: 12px 14px; background: #fffdf7; box-shadow: 0 0 0 3px var(--gold); }
 .invitation .code { font-size: 1.5rem; font-weight: 700; letter-spacing: .08em; user-select: all; }
+.list .building { margin-left: 22px; }

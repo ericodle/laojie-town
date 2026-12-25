@@ -37,19 +37,23 @@ export default {
 const ask = (env: Env, token: string, path: string, init: RequestInit = {}): Promise<Response> =>
   fetch(`${env.SUPABASE_URL}/rest/v1/${path}`, { ...init, headers: { apikey: env.SUPABASE_PUBLISHABLE_KEY, authorization: `Bearer ${token}`, 'content-type': 'application/json' } });
 
-/** After a ban, closes that person's connections in every place. */
+/**
+ * Closes connections that should no longer be open: someone's, after a ban, or a
+ * whole place's, once it has been taken down or closed to visitors.
+ */
 async function evict(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
   const token = request.headers.get('authorization')?.replace(/^Bearer /, '') ?? '';
-  const raw = Number(request.headers.get('content-length') ?? Infinity) <= 200 ? await request.json().catch(() => null) : null;
-  const person = uuid(dict(raw).person);
-  if (!person || !JWT.test(token)) return Response.json({ error: 'bad request' }, { status: 400, headers: SECURE });
+  const raw = dict(Number(request.headers.get('content-length') ?? Infinity) <= 200 ? await request.json().catch(() => null) : null);
+  const person = uuid(raw.person), place = uuid(raw.place);
+  if (!(person || place) || !JWT.test(token)) return Response.json({ error: 'bad request' }, { status: 400, headers: SECURE });
   const host = await ask(env, token, 'rpc/is_host', { method: 'POST', body: '{}' });
-  if (!host.ok || (await host.json()) !== true) return Response.json({ error: 'hosts only' }, { status: 403, headers: SECURE });
-  // What happens to them comes from the database, never from the request.
-  const [who, places] = await Promise.all([ask(env, token, `profiles?id=eq.${person}&select=is_banned`), ask(env, token, 'places?select=id')]);
-  if (!who.ok || !places.ok) return Response.json({ error: 'database unavailable' }, { status: 502, headers: SECURE });
-  const banned = dict(((await who.json()) as unknown[])[0]).is_banned === true;
-  if (banned) await Promise.all(((await places.json()) as { id: string }[]).map((p) => ctx.exports.Room.getByName(p.id).evict(person)));
+  if (!host.ok || (await host.json()) !== true) return Response.json({ error: 'host only' }, { status: 403, headers: SECURE });
+  // What happens comes from the database, never from the request.
+  const rows = async (path: string) => { const r = await ask(env, token, path); return r.ok ? ((await r.json()) as { id: string; is_banned?: boolean; is_published?: boolean }[]) : null; };
+  const [who, places] = await Promise.all([person ? rows(`profiles?id=eq.${person}&select=is_banned`) : [], rows(`places?select=id,is_published${place ? `&id=eq.${place}` : ''}`)]);
+  if (!who || !places) return Response.json({ error: 'database unavailable' }, { status: 502, headers: SECURE });
+  if (person && who[0]?.is_banned) await Promise.all(places.map((p) => ctx.exports.Room.getByName(p.id).evict(person)));
+  if (place && !places[0]?.is_published) await ctx.exports.Room.getByName(place).shut(!places.length);
   return new Response(null, { status: 204, headers: SECURE });
 }
 
@@ -126,6 +130,12 @@ export class Room extends DurableObject<Env> {
 
   evict(id: string): void {
     for (const ws of this.ctx.getWebSockets(id)) ws.close(CLOSE.kicked, 'The host asked you to leave');
+  }
+
+  /** Closes the place to visitors, and forgets what was said there if it is gone for good. */
+  shut(gone: boolean): void {
+    for (const ws of this.ctx.getWebSockets()) if (gone || !(ws.deserializeAttachment() as Player | null)?.host) ws.close(CLOSE.shut, 'This place has closed');
+    if (gone) this.ctx.storage.sql.exec('DELETE FROM chat');
   }
 
   webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer): void {

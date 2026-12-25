@@ -13,7 +13,7 @@ let auth: InstanceType<typeof AuthClient>;
 let db: PostgrestClient;
 
 export type Profile = { id: string; name: string; look: Look; fresh: boolean; host: boolean; banned: boolean };
-export type PlaceInfo = { id: string; name: string; description: string; published: boolean; home: boolean };
+export type PlaceInfo = { id: string; name: string; description: string; published: boolean; home: boolean; /** The street a building stands on, or null for a street. */ street: string | null };
 export type PlaceDoc = PlaceInfo & { place: Place };
 export type SavedGesture = { id: string; mine: boolean; shared: boolean; gesture: Gesture };
 
@@ -123,11 +123,11 @@ export async function cancelInvite(email: string): Promise<void> {
   ok(await db.from('invites').delete().eq('email', email).select('email').single());
 }
 
-type PlaceRow = { id: string; name: string; description: string; is_published: boolean; is_home: boolean; data?: unknown };
-const toInfo = (r: PlaceRow): PlaceInfo => ({ id: r.id, name: r.name, description: r.description, published: r.is_published, home: r.is_home });
+type PlaceRow = { id: string; name: string; description: string; is_published: boolean; is_home: boolean; street: string | null; data?: unknown };
+const toInfo = (r: PlaceRow): PlaceInfo => ({ id: r.id, name: r.name, description: r.description, published: r.is_published, home: r.is_home, street: r.street });
 
 export async function listPlaces(): Promise<PlaceInfo[]> {
-  return (ok(await db.from('places').select('id,name,description,is_published,is_home').order('is_home', { ascending: false }).order('name')) as PlaceRow[]).map(toInfo);
+  return (ok(await db.from('places').select('id,name,description,is_published,is_home,street').order('is_home', { ascending: false }).order('name')) as PlaceRow[]).map(toInfo);
 }
 
 export async function loadPlace(id: string): Promise<PlaceDoc | null> {
@@ -136,10 +136,11 @@ export async function loadPlace(id: string): Promise<PlaceDoc | null> {
   return data ? { ...toInfo(data as PlaceRow), place: readPlace((data as PlaceRow).data) } : null;
 }
 
-const toRow = (d: PlaceDoc) => ({ id: d.id, name: text(d.name, 40), description: text(d.description, 200), is_published: d.published, data: packPlace(d.place) });
+const toRow = (d: PlaceDoc) => ({ id: d.id, name: text(d.name, 40), description: text(d.description, 200), is_published: d.published, street: d.street, data: packPlace(d.place) });
 
 export async function savePlace(d: PlaceDoc): Promise<void> {
   ok(await db.from('places').upsert(toRow(d)).select('id').single());
+  if (!d.published) await closeRooms([d.id]);
 }
 
 export async function createPlaces(docs: PlaceDoc[]): Promise<void> {
@@ -151,8 +152,17 @@ export async function makeHome(place: string): Promise<void> {
   if (error) throw new Error(error.message);
 }
 
+/** Deletes a place. Taking down a street takes its buildings with it. */
 export async function deletePlace(id: string): Promise<void> {
+  const gone = [id, ...(await listPlaces()).filter((p) => p.street === id).map((p) => p.id)];
   ok(await db.from('places').delete().eq('id', id).select('id').single());
+  await closeRooms(gone);
+}
+
+/** Shows people out of places that no longer exist or are no longer open. */
+export async function closeRooms(ids: string[]): Promise<void> {
+  const headers = { authorization: `Bearer ${await token()}`, 'content-type': 'application/json' };
+  await Promise.all(ids.map((place) => fetch('/api/evict', { method: 'POST', headers, body: JSON.stringify({ place }) })));
 }
 
 export async function listGestures(me: string): Promise<SavedGesture[]> {

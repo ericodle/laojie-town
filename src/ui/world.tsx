@@ -10,7 +10,7 @@ import { MAX_CHAT, type ChatLine } from '../shared/protocol.ts';
 import { Backdrop } from './backdrop.tsx';
 import { Problem, Sheet, Sprite, useTask } from './bits.tsx';
 import { Builder } from './builder.tsx';
-import { buildStarterTown, Places, Residents } from './places.tsx';
+import { buildStreet, Places, Residents } from './places.tsx';
 import { Studio } from './studio.tsx';
 import { Wardrobe } from './wardrobe.tsx';
 
@@ -139,7 +139,7 @@ export function World({ profile, onProfile }: { profile: Profile; onProfile: (p:
       <h1>{profile.host ? 'Your street is empty' : 'The street isn’t open yet'}</h1>
       <p>{profile.host ? 'Start with a ready-made old street and teahouse. You can change every tile afterward.' : 'The host is still setting up. Check back soon.'}</p>
       <Problem text={task.error} />
-      {profile.host ? <button class="primary" disabled={task.busy} onClick={() => task.run(async () => { await buildStarterTown(); await start(); })}>Build the starter town</button>
+      {profile.host ? <button class="primary" disabled={task.busy} onClick={() => task.run(async () => { await buildStreet(undefined, undefined, true); await start(); })}>Build the starter town</button>
         : <button disabled={task.busy} onClick={() => task.run(async () => { onProfile(await api.myProfile(profile.id)); await start(); })}>Check again</button>}
       <nav class="links"><button onClick={() => void api.signOut()}>Sign out</button></nav>
     </div></main>
@@ -186,7 +186,7 @@ export function World({ profile, onProfile }: { profile: Profile; onProfile: (p:
       </Sheet>}
       {panel === 'menu' && <Sheet title="Menu" onClose={close}>
         <div class="menu">
-          <button onClick={() => setPanel('places')}>Places</button>
+          <button onClick={() => setPanel('places')}>Streets</button>
           <button onClick={() => setPanel('wardrobe')}>Your character</button>
           <button onClick={() => setPanel('studio')}>Gesture studio</button>
           {profile.host && here && <button onClick={() => { close(); void api.loadPlace(here.id).then((d) => d && setEditing(d), (e) => say(api.problem(e))); }}>Edit this place</button>}
@@ -200,7 +200,7 @@ export function World({ profile, onProfile }: { profile: Profile; onProfile: (p:
       {panel === 'residents' && <Residents me={profile.id} onClose={close} />}
       {panel === 'wardrobe' && <Wardrobe profile={profile} onClose={close} onSaved={(name, look) => { close(); onProfile({ ...profile, name, look }); }} />}
       {panel === 'studio' && <Studio look={profile.look} saved={gestures} host={profile.host} reload={loadGestures} onClose={close} />}
-      {editing && <Builder doc={editing} places={places ?? []} onClose={() => setEditing(null)} onSaved={(d) => {
+      {editing && <Builder doc={editing} places={(places ?? []).filter((p) => (p.street ?? p.id) === (editing.street ?? editing.id))} onClose={() => setEditing(null)} onSaved={(d) => {
         void loadPlaces();
         if (d.id === here?.id) { game.current?.announceUpdate(); setHere({ ...here, ...d }); }
         say('Saved.');
