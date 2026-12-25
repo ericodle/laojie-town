@@ -15,7 +15,7 @@ const ZOOM = 6;
 const THUMB = [2, 10, 52, 58] as const;
 
 type Draft = { id: string | null; shared: boolean; gesture: Gesture };
-const blank = (): Draft => ({ id: null, shared: false, gesture: { name: 'My gesture', emote: '', loop: false, frames: [{ ms: 400, smooth: true, pose: { ...REST } }, { ms: 400, smooth: true, pose: { ...REST, ra: 150, eyes: 2, mouth: 1 } }] } });
+const blank = (): Draft => ({ id: null, shared: false, gesture: { name: 'My gesture', loop: false, frames: [{ ms: 400, smooth: true, pose: { ...REST } }, { ms: 400, smooth: true, pose: { ...REST, ra: 150, eyes: 2, mouth: 1 } }] } });
 
 /** Figure with draggable joints. Shows the previous frame faintly underneath as a guide. */
 function Poser({ look, pose, ghost, playing, onDrag, onGrab }: { look: Look; pose: Pose; ghost: Pose | null; playing: boolean; onDrag: (p: Partial<Pose>) => void; onGrab: () => void }) {
@@ -149,7 +149,6 @@ function Editor({ look, start, onSaved, onBack }: { look: Look; start: Draft; on
         <h3>Gesture</h3>
         <div class="fields">
           <label>Name<input maxLength={24} value={gesture.name} onInput={(e) => setGesture({ name: e.currentTarget.value })} /></label>
-          <label>Emoji (optional)<input maxLength={8} value={gesture.emote} onInput={(e) => setGesture({ emote: e.currentTarget.value })} /></label>
         </div>
         <Toggle label="Repeat until I move" value={gesture.loop} onChange={(loop) => { mark(); setGesture({ loop }); }} />
         <Toggle label="Let others in town use it" value={draft.shared} onChange={(shared) => setDraft({ ...draft, shared })} />

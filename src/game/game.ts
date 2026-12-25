@@ -477,14 +477,14 @@ export class Game {
         g.textAlign = 'center';
         g.fillStyle = '#fff';
         g.fillText(a.shout.text, x, top - 8 * u);
-      } else if ((a.act?.act.emote ?? a.gesture?.emote) && now - a.started < 2400) {
+      } else if (a.act?.act.emote && now - a.started < 2400) {
         const o = a.act?.act.there ? a.act.prop : null;
         const ex = o ? (o.x + propDef(o.k).w / 2 - v.x) * v.scale : x;
         const ey = o ? (o.y - propDef(o.k).h - v.y) * v.scale : top;
         g.font = `${22 * u}px ${FONT}`;
         g.textAlign = 'center';
         g.fillStyle = '#fff';
-        g.fillText((a.act?.act.emote ?? a.gesture?.emote)!, ex, ey - 6 * u - Math.min(1, (now - a.started) / 200) * 6 * u);
+        g.fillText(a.act.act.emote, ex, ey - 6 * u - Math.min(1, (now - a.started) / 200) * 6 * u);
       }
     }
     const near = this.#me.act ? null : this.#offer?.prop;

@@ -25,7 +25,7 @@ export const FACINGS = ['front', 'right', 'back', 'left'] as const;
 export const REST: Pose = { x: 0, y: 0, lean: 0, tilt: 0, la: 12, lf: 0, ra: 12, rf: 0, ll: 4, lk: 0, rl: 4, rk: 0, eyes: 0, mouth: 0, face: 0 };
 
 export type Keyframe = { ms: number; smooth: boolean; pose: Pose };
-export type Gesture = { name: string; emote: string; loop: boolean; frames: Keyframe[] };
+export type Gesture = { name: string; loop: boolean; frames: Keyframe[] };
 
 export const MAX_FRAMES = 16;
 export const MIN_MS = 60;
@@ -43,7 +43,6 @@ export function cleanGesture(raw: unknown): Gesture | null {
   if (!Array.isArray(src.frames) || src.frames.length === 0) return null;
   return {
     name: text(src.name, 24) || 'Gesture',
-    emote: text(src.emote, 8),
     loop: src.loop === true,
     frames: src.frames.slice(0, MAX_FRAMES).map((f) => {
       const k = dict(f);
@@ -95,35 +94,35 @@ const DROP = (ms: number) => key(ms, { face: 1, x: -4, y: 5, lean: 28, tilt: -16
 const POP = (ms: number) => key(ms, { face: 1, x: -5, y: 2, lean: 40, tilt: -22, la: 22, lf: 16, ra: 16, rf: 16, ll: 34, lk: 0, rl: 30, rk: 2, eyes: 2, mouth: 2 });
 
 export const BUILTIN_GESTURES: Gesture[] = [
-  { name: 'Wave', emote: '👋', loop: false, frames: [
+  { name: 'Wave', loop: false, frames: [
     key(200, {}), key(180, { ra: 150, rf: 10, eyes: 2, mouth: 1 }), key(180, { ra: 150, rf: 50, tilt: 6, eyes: 2, mouth: 1 }),
     key(180, { ra: 150, rf: 5, eyes: 2, mouth: 1 }), key(180, { ra: 150, rf: 50, tilt: 6, eyes: 2, mouth: 1 }), key(220, { ra: 150, rf: 10, eyes: 2, mouth: 1 }), key(120, {})] },
-  { name: 'Bow', emote: '🙏', loop: false, frames: [
+  { name: 'Bow', loop: false, frames: [
     key(250, { face: 1 }), key(700, { face: 1, lean: 38, tilt: 12, la: 6, ra: 6, eyes: 1 }), key(350, { face: 1, lean: 38, tilt: 12, la: 6, ra: 6, eyes: 1 }), key(200, { face: 1 })] },
-  { name: 'Sit', emote: '', loop: true, frames: [
+  { name: 'Sit', loop: true, frames: [
     key(1500, { y: 5, ll: 78, lk: -72, rl: 78, rk: -72, la: 22, ra: 22, lf: -30, rf: -30 }), key(1500, { y: 5, ll: 78, lk: -72, rl: 78, rk: -72, la: 24, ra: 24, lf: -34, rf: -34, tilt: 3, mouth: 1 })] },
-  { name: 'Cheer', emote: '🎉', loop: false, frames: [
+  { name: 'Cheer', loop: false, frames: [
     key(140, { y: 2, ll: 22, lk: -30, rl: 22, rk: -30 }), key(200, { y: -9, la: 165, ra: 165, eyes: 2, mouth: 2 }), key(140, { y: 2, la: 140, ra: 140, ll: 22, lk: -30, rl: 22, rk: -30, eyes: 2, mouth: 2 }),
     key(200, { y: -9, la: 165, ra: 165, eyes: 2, mouth: 2 }), key(200, { la: 90, ra: 90, eyes: 2, mouth: 1 })] },
-  { name: 'Eat', emote: '😋', loop: true, frames: [
+  { name: 'Eat', loop: true, frames: [
     key(260, { ra: 30, rf: -60 }), key(300, { ra: 62, rf: -158, mouth: 2, tilt: 4 }), key(260, { ra: 34, rf: -70, mouth: 4, eyes: 2 }), key(260, { ra: 34, rf: -70, mouth: 1, eyes: 2 })] },
-  { name: 'Clap', emote: '👏', loop: true, frames: [
+  { name: 'Clap', loop: true, frames: [
     key(150, { la: 46, lf: -88, ra: 46, rf: -88, mouth: 1, eyes: 2 }), key(130, { la: 26, lf: -104, ra: 26, rf: -104, mouth: 2, eyes: 2 })] },
-  { name: 'Dance', emote: '🎵', loop: true, frames: [
+  { name: 'Dance', loop: true, frames: [
     key(240, { x: -3, lean: -10, tilt: -8, la: 150, lf: -20, ra: 40, rf: -80, ll: 18, rl: 4, eyes: 2, mouth: 1 }), key(160, { y: 2, la: 90, ra: 90, ll: 16, lk: -24, rl: 16, rk: -24, eyes: 2, mouth: 1 }),
     key(240, { x: 3, lean: 10, tilt: 8, ra: 150, rf: -20, la: 40, lf: -80, rl: 18, ll: 4, eyes: 2, mouth: 1 }), key(160, { y: 2, la: 90, ra: 90, ll: 16, lk: -24, rl: 16, rk: -24, eyes: 2, mouth: 1 })] },
-  { name: 'Twirl', emote: '✨', loop: false, frames: [
+  { name: 'Twirl', loop: false, frames: [
     key(110, { face: 0, la: 90, ra: 90 }, false), key(110, { face: 1, y: -3, la: 90, ra: 90 }, false), key(110, { face: 2, y: -4, la: 90, ra: 90 }, false), key(110, { face: 3, y: -3, la: 90, ra: 90 }, false),
     key(110, { face: 0, la: 90, ra: 90 }, false), key(110, { face: 1, y: -3, la: 90, ra: 90 }, false), key(110, { face: 2, y: -4, la: 90, ra: 90 }, false), key(110, { face: 3, y: -3, la: 90, ra: 90 }, false),
     key(500, { la: 130, ra: 130, eyes: 2, mouth: 1 }, false)] },
-  { name: 'Think', emote: '🤔', loop: true, frames: [
+  { name: 'Think', loop: true, frames: [
     key(900, { ra: 44, rf: -150, la: 30, lf: -100, tilt: 7, mouth: 3 }), key(900, { ra: 44, rf: -146, la: 30, lf: -100, tilt: 10, mouth: 3, eyes: 1 })] },
-  { name: 'Photo!', emote: '📸', loop: false, frames: [
+  { name: 'Photo!', loop: false, frames: [
     key(180, {}), key(1400, { ra: 120, rf: -60, la: 50, lf: -110, tilt: 8, eyes: 4, mouth: 1, rl: 14 }), key(160, {})] },
   // Hips drive forward while the knees bend to keep both feet planted: two quick, one held.
-  { name: 'Pelvic Thrust', emote: '🕺', loop: true, frames: [
+  { name: 'Pelvic Thrust', loop: true, frames: [
     THRUST_BACK(200), THRUST(150), THRUST_BACK(200), THRUST(150), THRUST_BACK(260), THRUST(420)] },
   // Hands on knees, feet planted, hips doing all the work: three quick bounces and a big one.
-  { name: 'Twerk', emote: '🍑', loop: true, frames: [
+  { name: 'Twerk', loop: true, frames: [
     DROP(110), POP(100), DROP(110), POP(100), DROP(110), POP(100), DROP(220), POP(180)] },
 ];

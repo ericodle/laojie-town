@@ -101,7 +101,7 @@ describe('places', () => {
 
 describe('gestures', () => {
   it('ends one-shots, repeats loops, and blends between frames', () => {
-    const g = { name: 'g', emote: '', loop: false, frames: [{ ms: 100, smooth: true, pose: { ...REST, la: 0 } }, { ms: 100, smooth: true, pose: { ...REST, la: 100 } }] };
+    const g = { name: 'g', loop: false, frames: [{ ms: 100, smooth: true, pose: { ...REST, la: 0 } }, { ms: 100, smooth: true, pose: { ...REST, la: 100 } }] };
     expect(samplePose(g, 50)!.la).toBe(50);
     expect(samplePose(g, 200)).toBeNull();
     expect(samplePose({ ...g, loop: true }, 250)!.la).toBe(50);

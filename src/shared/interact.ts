@@ -71,8 +71,8 @@ export function lookAt(act: Act, o: Prop, x: number, y: number): number {
   return y > o.y ? 2 : 0;
 }
 
-const anim = (...frames: Gesture['frames']): Gesture => ({ name: '', emote: '', loop: false, frames });
-const loop = (...frames: Gesture['frames']): Gesture => ({ name: '', emote: '', loop: true, frames });
+const anim = (...frames: Gesture['frames']): Gesture => ({ name: '', loop: false, frames });
+const loop = (...frames: Gesture['frames']): Gesture => ({ name: '', loop: true, frames });
 type Both = { front: Gesture; side: Gesture };
 const same = (g: Gesture): Both => ({ front: g, side: g });
 
