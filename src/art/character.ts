@@ -316,8 +316,23 @@ function drawFace(px: Px, look: Look, h: Pt, side: boolean, pose: Pose): void {
   else if (kind === 'o') put([[0, -1], [0, 0], [-1, 0], [-1, -1]], 0xa8323f);
   else if (kind === 'kiss') put([[0, -1], [0, 0], [1, 0]], 0xd9536a);
 
-  if (look.glasses !== 'none') {
-    const frame = look.glasses === 'shades' ? 0x241c26 : 0x4d3a44;
+  const eyewear = rgb(look.glassesColor);
+  if (look.glasses === 'face-mask') {
+    px.oval(x, y, 7.4, 7.4, eyewear, (dx, dy) => dy > 2 && (!side || dx > -1));
+    px.rect(side ? x + 1 : x - 4, y + 5, side ? 5 : 9, 1, shade(eyewear, 0.14));
+    for (const k of side ? [-1] : [-7, 7]) px.set(x + k, y + 2, tint(eyewear, 0.4));
+  } else if (look.glasses === 'eye-patch') {
+    // Over their right eye, so it is out of sight from one side.
+    if (!side) { px.line(x - 8, y - 3, x + 7, y - 1, 1, shade(eyewear, 0.3)); px.rect(x - 6, y - 1, 5, 4, eyewear); px.rect(x - 5, y + 3, 3, 1, eyewear); }
+    else px.line(x - 7, y - 2, x + 7, y - 2, 1, shade(eyewear, 0.3));
+  } else if (look.glasses === 'goggles') {
+    px.rect(x - 8, y - 1, side ? 9 : 17, 3, shade(eyewear, 0.35));
+    for (const [ex, out] of eyes) { const x0 = out > 0 ? ex - 1 : ex - 4; px.rect(x0, y - 2, 6, 6, eyewear); px.rect(x0 + 1, y - 1, 4, 4, 0x8fd9ff); px.rect(x0 + 1, y - 1, 2, 1, 0xffffff); }
+  } else if (look.glasses === 'heart-shades') {
+    for (const [ex, out] of eyes) { const x0 = out > 0 ? ex - 1 : ex - 3; ['11011', '11111', '11111', '01110', '00100'].forEach((r, dy) => [...r].forEach((on, dx) => { if (on === '1') px.set(x0 + dx, y - 1 + dy, dx === 1 && dy === 1 ? tint(eyewear, 0.7) : eyewear); })); }
+    if (side) for (let i = -5; i < 2; i++) px.set(x + i, y, eyewear); else px.rect(x - 1, y, 3, 1, eyewear);
+  } else if (look.glasses !== 'none') {
+    const frame = look.glasses === 'shades' ? shade(eyewear, 0.5) : eyewear;
     for (const [ex, out] of eyes) {
       const x0 = out > 0 ? ex - 1 : ex - 3;
       for (let dy = -1; dy <= 3; dy++) for (let dx = 0; dx < 5; dx++) {
@@ -332,6 +347,18 @@ function drawFace(px: Px, look: Look, h: Pt, side: boolean, pose: Pose): void {
   }
 }
 
+function drawEars(px: Px, look: Look, h: Pt, view: View): void {
+  if (look.ears === 'none') return;
+  const c = rgb(look.earColor);
+  const y = Math.round(h.y) + 3;
+  for (const k of view === 'side' ? [-1] : [-8, 8]) {
+    const x = Math.round(h.x) + k;
+    px.set(x, y, tint(c, 0.4));
+    if (look.ears === 'hoops') for (const [dx, dy] of [[-1, 1], [1, 1], [-1, 2], [1, 2], [0, 3]]) px.set(x + dx, y + dy, c);
+    if (look.ears === 'drops') { px.set(x, y + 1, shade(c, 0.3)); px.rect(x - (k > 0 ? 0 : 1), y + 2, 2, 2, c); px.set(x, y + 4, c); }
+  }
+}
+
 function drawHat(px: Px, look: Look, h: Pt, view: View): void {
   const c = rgb(look.hatColor);
   const { x, y } = h;
@@ -342,6 +369,79 @@ function drawHat(px: Px, look: Look, h: Pt, view: View): void {
         dome(p, 7);
         if (view === 'side') p.rect(x + 6, y - 4, 7, 2, shade(c, 0.12)); else if (view === 'front') p.rect(x - 6, y - 3, 13, 2, shade(c, 0.15));
         p.set(x, y - 10, shade(c, 0.25));
+        break;
+      case 'baseball-cap': {
+        // A stitched letter, seams, a button on top, and a long curved brim.
+        dome(p, 7.4);
+        const dark = shade(c, 0.22);
+        if (view === 'front') {
+          for (const k of [-5, 5]) p.rect(x + k, y - 8, 1, 4, dark);
+          p.rect(x - 1, y - 9, 1, 4, 0xfffaf0); p.rect(x - 1, y - 6, 3, 1, 0xfffaf0);
+          p.rect(x - 8, y - 4, 17, 2, dark); p.rect(x - 6, y - 2, 13, 1, shade(c, 0.4));
+        } else if (view === 'side') {
+          p.rect(x, y - 9, 1, 5, dark); p.rect(x + 5, y - 7, 1, 2, 0xfffaf0);
+          p.rect(x + 5, y - 4, 10, 2, dark); p.rect(x + 9, y - 2, 6, 1, shade(c, 0.4));
+        } else { p.rect(x - 2, y - 5, 5, 2, shade(c, 0.45)); p.rect(x - 3, y - 3, 7, 1, dark); }
+        p.rect(x - 1, y - 11, 3, 1, dark);
+        break;
+      }
+      case 'backwards-cap':
+        dome(p, 7.4);
+        if (view === 'front') { p.oval(x, y - 3, 3, 3, rgb(look.hairColor), (_dx, dy) => dy <= 0); p.rect(x - 4, y - 3, 9, 1, shade(c, 0.3)); }
+        else if (view === 'side') { p.rect(x - 14, y - 4, 8, 2, c); p.rect(x - 14, y - 2, 6, 1, shade(c, 0.22)); }
+        else { p.rect(x - 7, y - 4, 15, 3, c); p.rect(x - 6, y - 1, 13, 1, shade(c, 0.22)); }
+        p.rect(x - 1, y - 11, 3, 1, shade(c, 0.22));
+        break;
+      case 'visor':
+        p.rect(x - 8, y - 5, 17, 2, c);
+        if (view === 'front') p.rect(x - 7, y - 3, 15, 2, shade(c, 0.16)); else if (view === 'side') p.rect(x + 6, y - 4, 8, 2, shade(c, 0.16));
+        break;
+      case 'beret':
+        p.oval(x - 2, y - 7, 10, 4.4, c);
+        p.rect(x - 7, y - 4, 15, 1, shade(c, 0.25));
+        p.rect(x - 2, y - 13, 1, 2, shade(c, 0.25));
+        break;
+      case 'cowboy':
+        p.oval(x, y - 6, 6.4, 6, c, (dx, dy) => dy <= 0 && !(dx === 0 && dy < -5));
+        p.rect(x - 6, y - 7, 13, 2, shade(c, 0.4));
+        p.oval(x, y - 4, 13, 1.7, c);
+        for (const k of [-12, 12]) p.rect(x + k - 1, y - 6, 3, 2, c);
+        break;
+      case 'top-hat':
+        p.rect(x - 5, y - 16, 11, 11, c);
+        p.rect(x - 5, y - 8, 11, 2, 0xd94b41);
+        p.rect(x - 9, y - 5, 19, 2, c);
+        break;
+      case 'scooter-helmet':
+        p.oval(x, y - 1, 9.4, 10, c, (dx, dy) => (view === 'back' ? dy <= 4 : dy <= -2 || (view === 'side' ? dx < -1 && dy <= 4 : Math.abs(dx) > 7 && dy <= 4)));
+        p.rect(x - 1, y - 11, 3, view === 'back' ? 13 : 6, 0xfffaf0);
+        if (view === 'front') p.rect(x - 8, y - 4, 17, 2, 0x4d5a70); else if (view === 'side') p.rect(x + 3, y - 4, 8, 2, 0x4d5a70);
+        break;
+      case 'bandana':
+        dome(p, 7.2);
+        for (const [dx, dy] of [[-5, -6], [-2, -8], [1, -6], [4, -8], [6, -5], [-7, -4]]) p.set(x + dx, y + dy, 0xfffaf0);
+        if (view === 'side') { p.rect(x - 11, y - 3, 3, 2, c); p.rect(x - 12, y - 1, 2, 4, c); }
+        if (view === 'back') { p.rect(x - 1, y - 4, 3, 3, shade(c, 0.2)); p.rect(x - 4, y - 2, 3, 5, c); p.rect(x + 2, y - 2, 3, 5, c); }
+        break;
+      case 'big-bow':
+        for (const k of [-1, 1]) for (let i = 1; i < 10; i++) p.rect(x + k * i, y - 9 - Math.ceil(i / 3), 1, 1 + Math.ceil(i / 3) * 2, i === 4 ? shade(c, 0.2) : c);
+        p.rect(x - 1, y - 10, 3, 3, shade(c, 0.25));
+        break;
+      case 'bunny-ears':
+        for (const k of view === 'side' ? [0] : [-1, 1]) { p.oval(x + k * 4, y - 12, 2, 6, c); if (view === 'front') p.oval(x + k * 4, y - 12, 0.9, 4, 0xef94b3); }
+        p.rect(x - 7, y - 7, 15, 1, shade(c, 0.2));
+        break;
+      case 'party-hat':
+        for (let i = 0; i < 11; i++) p.rect(x - (i >> 1), y - 17 + i, 1 + (i >> 1) * 2, 1, i % 4 < 2 ? c : 0xfffaf0);
+        p.oval(x, y - 18, 1.6, 1.6, 0xf6c945);
+        break;
+      case 'wizard':
+        for (let i = 0; i < 13; i++) p.rect(x - (i >> 1) - (i < 4 ? 2 : i < 7 ? 1 : 0), y - 18 + i, 1 + (i >> 1) * 2, 1, c);
+        for (const [dx, dy] of [[0, -11], [-3, -8], [3, -7]]) p.set(x + dx, y + dy, 0xf6c945);
+        p.oval(x, y - 4.6, 12, 1.7, shade(c, 0.12));
+        break;
+      case 'halo':
+        p.oval(x, y - 13, 7, 2.4, 0xf6d860, (dx, dy) => (dx * dx) / 25 + (dy * dy) / 1.6 > 1);
         break;
       case 'bucket':
         p.oval(x, y - 4, 7.6, 6.5, c, (_dx, dy) => dy <= 0);
@@ -400,6 +500,18 @@ function drawBack(px: Px, look: Look, rig: Rig, view: View): void {
     }
     if (look.back === 'tote') p.rect(view === 'side' ? x - 4 : view === 'back' ? x - 9 : x + 4, y + 9, 7, 7, c);
     if (look.back === 'cape') for (let i = 0; i < 16; i++) { const w = 4 + (i >> 2); p.rect(view === 'side' ? x - 4 - (i >> 2) : x - w, y + 1 + i, view === 'side' ? 5 : w * 2 + 1, 1, i % 5 === 4 ? shade(c, 0.12) : c); }
+    if (look.back === 'angel-wings' || look.back === 'butterfly-wings') {
+      const soft = look.back === 'angel-wings';
+      for (const k of view === 'side' ? [-1] : [-1, 1]) {
+        const at = (dx: number, dy: number, rx: number, ry: number, col: number) => p.oval(x + k * dx, y + dy, rx, ry, col);
+        if (soft) { at(9, 1, 5, 4, c); at(12, 5, 3.4, 4, tint(c, 0.25)); at(9, 8, 3, 4, tint(c, 0.4)); } else { at(10, 0, 5.4, 5.4, c); at(9, 9, 4, 4, shade(c, 0.18)); at(11, 0, 2, 2, 0xf6c945); at(9, 9, 1.4, 1.4, 0xfffaf0); }
+      }
+    }
+    if (look.back === 'turtle-shell') {
+      if (view === 'front') p.oval(x, y + 6, 7, 6.6, shade(c, 0.35));
+      else if (view === 'side') { p.oval(x - 4, y + 6, 5, 6.6, c, (dx) => dx <= 1); p.rect(x - 3, y, 2, 13, 0xf3dba8); }
+      else { p.oval(x, y + 6, 7.4, 7, 0xf3dba8); p.oval(x, y + 6, 6.2, 5.8, c); for (const [dx, dy] of [[0, 0], [-3, -3], [3, -3], [-3, 3], [3, 3]]) p.oval(x + dx, y + 6 + dy, 1.2, 1.2, shade(c, 0.3)); }
+    }
     if (look.back === 'guitar') {
       const s = view === 'front' ? -1 : 1;
       p.line(x + 6 * s, y - 6, x, y + 5, 2, 0x5e3b28);
@@ -416,7 +528,11 @@ function drawNeck(px: Px, look: Look, rig: Rig, view: View): void {
   const w = view === 'side' ? 3 : 5;
   if (look.neck === 'scarf') px.part((p) => { p.rect(x - w, y - 1, w * 2 + 1, 3, c); if (view !== 'back') p.rect(x + 1, y + 2, 3, 5, shade(c, 0.1)); });
   if (look.neck === 'lei') px.part((p) => { for (let i = -w; i <= w; i++) p.set(x + i, y + (view === 'back' ? 0 : 4 - Math.round((i * i) / 7)), i % 2 ? c : tint(c, 0.6)); }, 0.4);
+  if (look.neck === 'bandana') px.part((p) => { p.rect(x - w, y - 1, w * 2 + 1, 2, c); const n = view === 'side' ? 2 : 3; for (let i = 0; i <= n; i++) p.rect(x - n + i + (view === 'side' ? 1 : 0), y + 1 + i, (n - i) * 2 + 1, 1, i === 1 ? tint(c, 0.4) : c); }, 0.4);
+  if (look.neck === 'pearls') for (let i = -w + 1; i < w; i++) px.set(x + i, y + (view === 'back' ? 0 : 2 - Math.round((i * i) / 9)), i % 2 ? tint(c, 0.55) : c);
   if (view === 'back') return;
+  if (look.neck === 'necktie') { px.rect(x - 1, y, 3, 2, shade(c, 0.25)); px.rect(x, y + 2, 1, 1, c); px.rect(x - 1, y + 3, 3, 4, c); px.set(x, y + 7, c); px.set(x - 1, y + 4, tint(c, 0.5)); px.set(x + 1, y + 6, tint(c, 0.5)); }
+  if (look.neck === 'medal') { for (let i = 0; i < 4; i++) { px.set(x - 3 + i, y + i, c); px.set(x + 3 - i, y + i, c); } px.oval(x, y + 6, 2, 2, 0xf6c945); px.set(x, y + 6, 0xc58f1c); }
   if (look.neck === 'necklace') { for (const [dx, dy] of [[-2, 0], [-1, 1], [0, 2], [1, 1], [2, 0]]) px.set(x + dx, y + dy, 0xf6c945); px.set(x, y + 3, c); }
   if (look.neck === 'bow-tie') { px.rect(x - 2, y, 5, 1, c); px.set(x - 2, y - 1, c); px.set(x - 2, y + 1, c); px.set(x + 2, y - 1, c); px.set(x + 2, y + 1, c); px.set(x, y, shade(c, 0.4)); }
   if (look.neck === 'apron') px.part((p) => { const hx = Math.round(rig.hip.x); p.rect(Math.round((x + hx) / 2) - w + 2, y + 3, (w - 2) * 2 + 1, 5, c); p.rect(hx - w + 1, y + 7, (w - 1) * 2 + 1, 6, c); }, 0.4);
@@ -446,6 +562,13 @@ function drawHeld(px: Px, look: Look, hand: Pt, head: Pt, out: number): void {
       case 'shaved-ice': p.oval(x, y - 4, 4, 4, 0xf4f8ff, (_dx, dy) => dy <= 0); p.rect(x - 2, y - 7, 4, 2, c); p.rect(x - 4, y - 3, 9, 3, 0x58b7c9); break;
       case 'bowl': p.rect(x - 4, y - 4, 9, 2, 0xf3e6cf); p.rect(x - 4, y - 2, 9, 2, c); p.rect(x - 2, y, 5, 1, c); p.line(x + 1, y - 5, x + 5, y - 10, 1, 0x8a5a3b); break;
       case 'fishing-rod': p.line(x - 2 * out, y + 3, x + 11 * out, y - 13, 1, 0x9a6a42); p.line(x + 12 * out, y - 13, x + 13 * out, y + 9, 1, 0xe9eef2); p.rect(x + 13 * out - 1, y + 9, 3, 2, 0xd94b41); p.rect(x + 13 * out - 1, y + 11, 3, 1, 0xffffff); break;
+      case 'ice-cream': for (let i = 0; i < 5; i++) p.rect(x - 2 + (i >> 1), y - 4 + i, 5 - (i >> 1) * 2, 1, i % 2 ? 0xc79a50 : 0xe2bd74); p.oval(x, y - 6, 3, 2.6, c); p.oval(x, y - 9, 2.2, 2, 0xfffaf0); p.set(x, y - 12, 0xd94b41); break;
+      case 'bouquet': for (let i = 0; i < 5; i++) p.rect(x - 1 - (i >> 1), y - i, 3 + (i >> 1) * 2, 1, 0xf3e6cf); for (const [dx, dy, col] of [[-4, -6, c], [0, -7, 0xfffaf0], [4, -6, c], [-2, -10, 0xf6c945], [2, -10, c]] as const) { p.oval(x + dx, y + dy, 1.6, 1.6, col); p.set(x + dx, y + dy, 0xf6c945); } break;
+      case 'book': p.rect(x - 4, y - 6, 9, 7, c); p.rect(x - 3, y - 5, 7, 5, 0xfffaf0); p.rect(x, y - 6, 1, 7, shade(c, 0.3)); break;
+      case 'phone': p.rect(x - 1, y - 6, 4, 7, c); p.rect(x, y - 5, 2, 5, 0x8fd9ff); break;
+      case 'microphone': p.line(x, y + 1, x, y - 4, 2, c); p.oval(x, y - 7, 2.2, 2.2, 0x9a95a3); p.set(x - 1, y - 8, 0xffffff); break;
+      case 'baseball-bat': p.line(x, y + 2, x + 3 * out, y - 5, 1, shade(c, 0.4)); p.line(x + 3 * out, y - 6, x + 7 * out, y - 15, 3, c); break;
+      case 'magic-wand': p.line(x, y + 1, x + 3 * out, y - 7, 1, c); for (const [dx, dy] of [[0, -2], [-1, -1], [0, -1], [1, -1], [-2, 0], [-1, 0], [0, 0], [1, 0], [2, 0], [-1, 1], [1, 1]]) p.set(x + 3 * out + dx, y - 10 + dy, 0xf6c945); break;
       case 'peanut-roll': p.rect(x - 2, y - 4, 6, 4, 0xf3dba8); p.set(x, y - 3, 0x8a5630); p.set(x + 2, y - 2, 0x8a5630); break;
       case 'sky-lantern': p.rect(x - 4, y - 11, 9, 9, c); p.rect(x - 3, y - 12, 7, 1, tint(c, 0.3)); p.rect(x - 2, y - 5, 5, 3, 0xffe08a); break;
     }
@@ -481,6 +604,7 @@ export function renderCharacter(look: Look, pose: Pose, facing: number, lift: re
   if (view === 'back') { drawNeck(px, look, rig, view); drawBack(px, look, rig, view); }
   drawHead(px, look, rig.head, view, p);
   if (view === 'back') drawHairBehind(px, look, rig.head, view);
+  drawEars(px, look, rig.head, view);
   drawHat(px, look, rig.head, view);
   if (view !== 'back') {
     drawNeck(px, look, rig, view);

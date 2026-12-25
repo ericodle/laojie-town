@@ -5,22 +5,26 @@ import { REST } from '../shared/gesture.ts';
 import { DEFAULT_LOOK, EMBLEM_PALETTE, EMBLEM_SIZE, HAIR_COLORS, randomLook, SKIN_TONES, SLOTS, type ColorSlot, type Look, type Slot } from '../shared/look.ts';
 import { Problem, Sheet, Sprite, Swatches, Tabs, titled, useTask } from './bits.tsx';
 
-type Part = { slot: Slot; name: string; zoom?: 'head' | 'body' } | { color: ColorSlot; name: string; palette?: readonly string[]; when?: (l: Look) => boolean };
+type Part = { slot: Slot; name: string; zoom?: 'head' | 'hat' | 'body' } | { color: ColorSlot; name: string; palette?: readonly string[]; when?: (l: Look) => boolean };
 
 const PAGES: Record<string, Part[]> = {
   Body: [{ color: 'skin', name: 'Skin', palette: SKIN_TONES }, { slot: 'height', name: 'Height' }, { slot: 'build', name: 'Build' }],
   Hair: [{ color: 'hairColor', name: 'Hair color', palette: HAIR_COLORS }, { slot: 'hair', name: 'Hairstyle', zoom: 'head' }, { slot: 'facial', name: 'Facial hair', zoom: 'head' }],
-  Face: [{ slot: 'eyes', name: 'Eyes', zoom: 'head' }, { color: 'eyeColor', name: 'Eye color', palette: HAIR_COLORS }, { slot: 'brows', name: 'Eyebrows', zoom: 'head' }, { slot: 'mouth', name: 'Mouth', zoom: 'head' }, { slot: 'cheeks', name: 'Cheeks', zoom: 'head' }, { slot: 'glasses', name: 'Glasses', zoom: 'head' }],
+  Face: [{ slot: 'eyes', name: 'Eyes', zoom: 'head' }, { color: 'eyeColor', name: 'Eye color', palette: HAIR_COLORS }, { slot: 'brows', name: 'Eyebrows', zoom: 'head' }, { slot: 'mouth', name: 'Mouth', zoom: 'head' }, { slot: 'cheeks', name: 'Cheeks', zoom: 'head' }],
   Clothes: [
     { slot: 'top', name: 'Top', zoom: 'body' }, { color: 'topColor', name: 'Top color' }, { slot: 'pattern', name: 'Pattern', zoom: 'body' }, { color: 'topAccent', name: 'Accent color' },
     { slot: 'bottom', name: 'Bottoms', zoom: 'body' }, { color: 'bottomColor', name: 'Bottoms color', when: (l) => l.bottom !== 'dress' }, { slot: 'shoes', name: 'Shoes', zoom: 'body' }, { color: 'shoeColor', name: 'Shoe color', when: (l) => l.shoes !== 'barefoot' }],
+  Accessories: [
+    { slot: 'hat', name: 'Hat', zoom: 'hat' }, { color: 'hatColor', name: 'Hat color', when: (l) => l.hat !== 'none' },
+    { slot: 'glasses', name: 'Eyewear', zoom: 'head' }, { color: 'glassesColor', name: 'Eyewear color', when: (l) => l.glasses !== 'none' },
+    { slot: 'ears', name: 'Earrings', zoom: 'head' }, { color: 'earColor', name: 'Earring color', when: (l) => l.ears !== 'none' }],
   Extras: [
-    { slot: 'hat', name: 'Hat', zoom: 'head' }, { color: 'hatColor', name: 'Hat color', when: (l) => l.hat !== 'none' }, { slot: 'held', name: 'In hand' }, { color: 'heldColor', name: 'Item color', when: (l) => l.held !== 'none' },
+    { slot: 'held', name: 'In hand' }, { color: 'heldColor', name: 'Item color', when: (l) => l.held !== 'none' },
     { slot: 'neck', name: 'Neck', zoom: 'body' }, { color: 'neckColor', name: 'Neck color', when: (l) => l.neck !== 'none' }, { slot: 'back', name: 'On your back' }, { color: 'backColor', name: 'Bag color', when: (l) => l.back !== 'none' }],
 };
 const TABS = [...Object.keys(PAGES).map((p) => [p, p] as const), ['Emblem', 'Shirt art'] as const];
 
-const CROP = { head: [13, 17, 30, 32], body: [13, 34, 30, 32], all: [4, 8, 50, 58] } as const;
+const CROP = { head: [13, 17, 30, 32], hat: [11, 14, 34, 36], body: [13, 34, 30, 32], all: [4, 8, 50, 58] } as const;
 
 function Options({ look, part, onPick }: { look: Look; part: Extract<Part, { slot: Slot }>; onPick: (l: Look) => void }) {
   return (
@@ -88,7 +92,7 @@ export function Wardrobe({ profile, onSaved, onClose }: { profile: Profile; onSa
   });
   return (
     <Sheet title={profile.fresh ? 'Create your character' : 'Your character'} onClose={onClose} wide
-      actions={<button class="primary" disabled={task.busy} onClick={save}>{profile.fresh ? 'Enter town' : 'Save'}</button>}>
+      actions={<button class="primary" disabled={task.busy} onClick={save}>{profile.fresh ? 'Save and continue' : 'Save'}</button>}>
       <div class="split">
         <div class="stage mirror">
           <Sprite of={walkSprite(look, facing, walking, phase)} scale={4} label="Your character" />

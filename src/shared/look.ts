@@ -6,29 +6,30 @@ export const BROWS = ['none', 'soft', 'straight', 'bold', 'raised'] as const;
 export const MOUTH = ['smile', 'grin', 'flat', 'small', 'cat', 'pout'] as const;
 export const FACIAL = ['none', 'stubble', 'mustache', 'goatee', 'beard'] as const;
 export const CHEEKS = ['none', 'blush', 'freckles', 'mole'] as const;
-export const GLASSES = ['none', 'round', 'square', 'shades', 'half-rim'] as const;
-export const HAT = ['none', 'cap', 'bucket', 'bamboo', 'beanie', 'headband', 'flower', 'cat-ears', 'chef', 'straw', 'crown', 'headphones'] as const;
+export const GLASSES = ['none', 'round', 'square', 'shades', 'half-rim', 'heart-shades', 'goggles', 'eye-patch', 'face-mask'] as const;
+export const HAT = ['none', 'cap', 'baseball-cap', 'backwards-cap', 'visor', 'bucket', 'bamboo', 'beanie', 'headband', 'flower', 'cat-ears', 'chef', 'straw', 'crown', 'headphones', 'beret', 'cowboy', 'top-hat', 'scooter-helmet', 'bandana', 'big-bow', 'bunny-ears', 'party-hat', 'wizard', 'halo'] as const;
 export const BUILD = ['slim', 'regular', 'sturdy'] as const;
 export const HEIGHT = ['short', 'medium', 'tall'] as const;
 export const TOP = ['tee', 'long-sleeve', 'tank', 'hoodie', 'button-up', 'tang-jacket', 'sweater', 'jacket', 'raincoat'] as const;
 export const PATTERN = ['plain', 'stripes', 'checks', 'dots', 'two-tone', 'emblem'] as const;
 export const BOTTOM = ['pants', 'shorts', 'skirt', 'long-skirt', 'wide-pants', 'dress'] as const;
 export const SHOES = ['sneakers', 'slippers', 'boots', 'cloth-shoes', 'barefoot'] as const;
-export const HELD = ['none', 'bubble-tea', 'sausage', 'tanghulu', 'lantern', 'fan', 'umbrella', 'camera', 'balloon', 'sky-lantern', 'tea-cup', 'shaved-ice', 'bowl', 'peanut-roll', 'fishing-rod'] as const;
-export const BACK = ['none', 'backpack', 'tote', 'school-bag', 'cape', 'guitar'] as const;
-export const NECK = ['none', 'scarf', 'necklace', 'bow-tie', 'apron', 'lei'] as const;
+export const HELD = ['none', 'bubble-tea', 'sausage', 'tanghulu', 'lantern', 'fan', 'umbrella', 'camera', 'balloon', 'sky-lantern', 'tea-cup', 'shaved-ice', 'bowl', 'peanut-roll', 'fishing-rod', 'ice-cream', 'bouquet', 'book', 'phone', 'microphone', 'baseball-bat', 'magic-wand'] as const;
+export const BACK = ['none', 'backpack', 'tote', 'school-bag', 'cape', 'guitar', 'angel-wings', 'butterfly-wings', 'turtle-shell'] as const;
+export const NECK = ['none', 'scarf', 'necklace', 'bow-tie', 'apron', 'lei', 'necktie', 'bandana', 'pearls', 'medal'] as const;
+export const EARS = ['none', 'studs', 'hoops', 'drops'] as const;
 
 /** Every multiple-choice slot. The designer UI is generated from this table. */
 export const SLOTS = {
   build: BUILD, height: HEIGHT,
   hair: HAIR, eyes: EYES, brows: BROWS, mouth: MOUTH, cheeks: CHEEKS, facial: FACIAL,
   top: TOP, pattern: PATTERN, bottom: BOTTOM, shoes: SHOES,
-  hat: HAT, glasses: GLASSES, neck: NECK, held: HELD, back: BACK,
+  hat: HAT, ears: EARS, glasses: GLASSES, neck: NECK, held: HELD, back: BACK,
 } as const;
 
 export type Slot = keyof typeof SLOTS;
 
-export const COLORS = ['skin', 'hairColor', 'eyeColor', 'topColor', 'topAccent', 'bottomColor', 'shoeColor', 'hatColor', 'neckColor', 'backColor', 'heldColor'] as const;
+export const COLORS = ['skin', 'hairColor', 'eyeColor', 'topColor', 'topAccent', 'bottomColor', 'shoeColor', 'hatColor', 'earColor', 'glassesColor', 'neckColor', 'backColor', 'heldColor'] as const;
 export type ColorSlot = (typeof COLORS)[number];
 
 export type Look = { [K in Slot]: (typeof SLOTS)[K][number] } & { [K in ColorSlot]: string } & {
@@ -50,10 +51,10 @@ export const DEFAULT_LOOK: Look = {
   build: 'regular', height: 'medium',
   hair: 'short', eyes: 'round', brows: 'soft', mouth: 'smile', cheeks: 'blush', facial: 'none',
   top: 'tee', pattern: 'plain', bottom: 'shorts', shoes: 'slippers',
-  hat: 'none', glasses: 'none', neck: 'none', held: 'none', back: 'none',
+  hat: 'none', ears: 'none', glasses: 'none', neck: 'none', held: 'none', back: 'none',
   skin: '#f3c19a', hairColor: '#3d2a26', eyeColor: '#3d2a26',
   topColor: '#3f8f78', topAccent: '#fff4e0', bottomColor: '#4a63b3', shoeColor: '#4a63b3',
-  hatColor: '#d94b41', neckColor: '#d94b41', backColor: '#8a5f42', heldColor: '#d94b41',
+  hatColor: '#d94b41', earColor: '#f6c945', glassesColor: '#4d3a44', neckColor: '#d94b41', backColor: '#8a5f42', heldColor: '#d94b41',
   emblem: '0'.repeat(EMBLEM_SIZE * EMBLEM_SIZE),
 };
 
@@ -74,7 +75,7 @@ export function randomLook(rnd: () => number = Math.random): Look {
   const out: Record<string, string> = {};
   for (const slot of Object.keys(SLOTS) as Slot[]) out[slot] = pick<string>(SLOTS[slot], rnd);
   // Accessories on every character at once reads as noise, so most rolls leave them off.
-  for (const slot of ['hat', 'glasses', 'neck', 'held', 'back', 'facial'] as const) if (rnd() < 0.6) out[slot] = 'none';
+  for (const slot of ['hat', 'ears', 'glasses', 'neck', 'held', 'back', 'facial'] as const) if (rnd() < 0.6) out[slot] = 'none';
   if (out.pattern === 'emblem') out.pattern = 'plain';
   for (const slot of COLORS) out[slot] = pick(CLOTH_COLORS, rnd);
   out.skin = pick(SKIN_TONES, rnd);
