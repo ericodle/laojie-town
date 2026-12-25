@@ -1,5 +1,5 @@
 import { CELL, propDef, PROPS, TILE, TILES, type Act, type AnimId, type PropKind, type Use } from './catalog.ts';
-import { key, type Gesture } from './gesture.ts';
+import { key, type Gesture, type Pose } from './gesture.ts';
 import type { Place, Prop } from './place.ts';
 
 /**
@@ -63,8 +63,16 @@ export function nearest(p: Place, x: number, y: number, taken: ReadonlySet<strin
   return best;
 }
 
+const headSide = (there: number, o: Prop): number => (there > propDef(o.k).w / 2 !== o.flip ? 1 : -1);
+
+/** Where to stand to reach an animal's head: always at the head end, an arm's length away. */
+export function besideHead(there: number, o: Prop): { x: number; y: number } {
+  return { x: o.x + (o.flip ? propDef(o.k).w - there : there) + headSide(there, o) * 11, y: o.y + 1 };
+}
+
 /** Which way to look while using something, as an index into FACINGS. */
 export function lookAt(act: Act, o: Prop, x: number, y: number): number {
+  if (act.there) return headSide(act.there, o) > 0 ? 3 : 1;
   const dx = o.x + propDef(o.k).w / 2 - x;
   if (act.turn === 'camera') return 0;
   if (act.turn === 'side' || (y <= o.y && y > o.y - CELL)) return dx < 0 ? 3 : 1;
@@ -73,8 +81,14 @@ export function lookAt(act: Act, o: Prop, x: number, y: number): number {
 
 const anim = (...frames: Gesture['frames']): Gesture => ({ name: '', loop: false, frames });
 const loop = (...frames: Gesture['frames']): Gesture => ({ name: '', loop: true, frames });
-type Both = { front: Gesture; side: Gesture };
+type Both = { front: Gesture; side: Gesture; /** Facing left, when it matters which hand is nearer. */ left?: Gesture };
 const same = (g: Gesture): Both => ({ front: g, side: g });
+
+/** Reaching out to an animal's head at `reach` degrees, crouched beside it or, with `low` at 0, standing. */
+const PAT = (low: number, reach: number, tilt = 0): Partial<Pose> => ({ y: low, lean: low ? 4 : 2, tilt: tilt - 4, la: reach, ra: -6, ...(low ? { ll: 58, lk: -76, rl: 16, rk: -70 } : { ll: 4, rl: -4 }), eyes: 2, mouth: 1 });
+const nearHand = (g: Gesture): Both => ({ front: g, side: g, left: { ...g, frames: g.frames.map((f) => ({ ...f, pose: { ...f.pose, la: f.pose.ra, ra: f.pose.la } })) } });
+/** A hand resting on the head and a few slow, soft pats from above, never a rub back and forth. */
+const pats = (low: number, reach: number): Both => nearHand(anim(key(350, {}), key(260, PAT(low, reach + 26)), ...[0, 1, 2].flatMap(() => [key(460, PAT(low, reach)), key(320, PAT(low, reach + 16))]), key(1100, PAT(low, reach, 8)), key(260, {})));
 
 /** Arms bend across the body when seen head-on but forward from the side, so both are posed. */
 const ANIMS: Record<AnimId, Both> = {
@@ -86,9 +100,7 @@ const ANIMS: Record<AnimId, Both> = {
     front: anim(...[0, 1, 2].flatMap(() => [key(240, { ra: 34, rf: -70, mouth: 1 }), key(260, { ra: 60, rf: -152, mouth: 2, tilt: 4 }), key(220, { ra: 40, rf: -90, mouth: 4, eyes: 2 })]), key(500, { ra: 34, rf: -60, mouth: 1, eyes: 2 })),
     side: anim(...[0, 1, 2].flatMap(() => [key(240, { ra: 34, rf: 50, mouth: 1 }), key(260, { ra: 44, rf: 100, mouth: 2, tilt: 5 }), key(220, { ra: 36, rf: 60, mouth: 4, eyes: 2 })]), key(500, { ra: 34, rf: 50, mouth: 1, eyes: 2 })),
   },
-  pet: same(anim(key(220, {}), ...[0, 1, 2, 3].flatMap(() => [
-    key(240, { y: 3, lean: 30, tilt: 6, la: 62, lf: 4, ra: 20, ll: 40, lk: -64, rl: -8, rk: -40, eyes: 2, mouth: 1 }),
-    key(240, { y: 3, lean: 30, tilt: 6, la: 42, lf: 4, ra: 20, ll: 40, lk: -64, rl: -8, rk: -40, eyes: 2, mouth: 1 })]), key(160, {}))),
+  pet: pats(3, 88), 'pet-dog': pats(3, 106), 'pat-statue': pats(0, 112),
   pray: {
     front: anim(key(300, { la: 44, lf: -116, ra: 44, rf: -116 }), ...[0, 1, 2].flatMap(() => [key(380, { la: 44, lf: -116, ra: 44, rf: -116, eyes: 1 }), key(380, { y: 1, la: 34, lf: -96, ra: 34, rf: -96, eyes: 1 })]), key(300, { mouth: 1 })),
     side: anim(key(300, { la: 50, lf: 60, ra: 50, rf: 60 }), ...[0, 1, 2].flatMap(() => [key(380, { la: 50, lf: 60, ra: 50, rf: 60, eyes: 1 }), key(380, { lean: 26, tilt: 8, la: 50, lf: 50, ra: 50, rf: 50, eyes: 1 })]), key(300, { mouth: 1 })),
@@ -104,9 +116,9 @@ const ANIMS: Record<AnimId, Both> = {
   cheer: same(anim(key(160, { y: 2 }), key(260, { y: -8, la: 160, ra: 150, eyes: 2, mouth: 2 }), key(160, { y: 1, ra: 140, eyes: 2, mouth: 2 }), key(260, { y: -8, la: 160, ra: 150, eyes: 2, mouth: 2 }), key(900, { ra: 120, eyes: 2, mouth: 1 }))),
 };
 
-export const animOf = (act: Act, facing: number): Gesture => ANIMS[act.anim][facing % 2 ? 'side' : 'front'];
+export const animOf = (act: Act, facing: number): Gesture => (facing === 3 && ANIMS[act.anim].left) || ANIMS[act.anim][facing % 2 ? 'side' : 'front'];
 
-export const FISHING: Act = { label: 'Go fishing', anim: 'fish', turn: 'toward', item: 'fishing-rod' };
+export const FISHING: Act = { label: '釣魚', anim: 'fish', turn: 'toward', item: 'fishing-rod' };
 
 /** The direction of the nearest water someone could cast into, or -1. */
 export function waterside(p: Place, x: number, y: number): number {

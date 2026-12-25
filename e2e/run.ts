@@ -159,14 +159,14 @@ try {
   const use = host.locator('.offer');
 
   await near('cat', 9, 6);
-  await use.filter({ hasText: 'Pet the cat' }).waitFor();
+  await use.filter({ hasText: '摸摸貓咪' }).waitFor();
   await host.keyboard.press('KeyE');
   await m.wait('petting', (x) => x.t === 'use' && x.spot === spot('cat'));
   await host.waitForTimeout(600);
   await shot(host, '17-pet');
 
   await near('scooter', 16, 8);
-  await use.filter({ hasText: 'Ride the scooter' }).click();
+  await use.filter({ hasText: '騎機車' }).click();
   await m.wait('mounting', (x) => x.t === 'use' && x.spot === spot('scooter'));
   m.send({ t: 'use', spot: spot('scooter') });
   await m.wait('the scooter being taken', (x) => x.t === 'taken');
@@ -179,15 +179,15 @@ try {
   const late = await (await bot('Late')).enter(street);
   assert.equal(late.got[0].players.find((p: Msg) => p.name === 'Mei').spot, spot('scooter'), 'newcomers see who is riding');
   late.ws.close();
-  await use.filter({ hasText: 'Hop off' }).click();
+  await use.filter({ hasText: '下車' }).click();
   await m.wait('hopping off', (x) => x.t === 'use' && x.spot === null);
 
   m.send({ t: 'use', spot: spot('table', 0) });
   await near('table', 8, 12);
-  await use.filter({ hasText: 'Sit down' }).click();
+  await use.filter({ hasText: '坐下' }).click();
   await m.wait('the free stool', (x) => x.t === 'use' && x.spot === spot('table', 1));
   const sat = m.got.length;
-  await use.filter({ hasText: 'Dig in' }).click();
+  await use.filter({ hasText: '開動' }).click();
   await host.waitForTimeout(500);
   await shot(host, '19-table');
   assert.equal(m.got.slice(sat).some((x) => x.t === 'move'), false, 'sitting and eating never stand you up');
@@ -389,14 +389,14 @@ try {
   const saw = (from: number, text: RegExp) => (x: Msg) => x.t === 'game' && m.got.indexOf(x) >= from && text.test(x.text);
   let seen = m.got.length;
   await beside('stall', 24, 10);
-  await use.filter({ hasText: 'Throw dice' }).click();
+  await use.filter({ hasText: '擲骰子' }).click();
   await m.wait('the dice', saw(seen, /^threw \d-\d-\d-\d for .* The stall threw/));
   await host.getByRole('list', { name: 'Chat' }).getByText('The stall threw').first().waitFor();
   await host.waitForTimeout(300);
   await shot(host, '25-dice');
 
   await beside('board', 16, 8);
-  await use.filter({ hasText: 'Light a lantern riddle' }).click();
+  await use.filter({ hasText: '猜燈謎' }).click();
   await m.wait('the riddle', (x) => x.t === 'riddle' && x.q);
   await host.locator('.riddle').waitFor();
   await shot(host, '26-riddle');
@@ -407,7 +407,7 @@ try {
   await host.locator('.riddle').waitFor({ state: 'detached' });
 
   await beside('claw', 12, 8);
-  await use.filter({ hasText: 'Play the claw machine' }).click();
+  await use.filter({ hasText: '夾娃娃' }).click();
   await host.locator('.toy').first().waitFor();
   await host.waitForTimeout(500);
   await shot(host, '27-claw');
@@ -454,20 +454,20 @@ try {
   await m.wait('no second drop on the same machine', (x) => x.t === 'claw' && m.got.filter((y) => y.t === 'claw').length === 2);
 
   await stand(24 * 16, 33 * 16 + 8);
-  await use.filter({ hasText: 'Go fishing' }).click();
+  await use.filter({ hasText: '釣魚' }).click();
   await m.wait('the cast', (x) => x.t === 'fishing');
   await host.waitForTimeout(400);
   await shot(host, '28-fishing');
   m.send({ t: 'duel', to: mei, hand: 0 });
   await host.getByRole('dialog', { name: 'Ming challenges you' }).getByRole('button', { name: 'Paper' }).click();
   await m.wait('a duel while fishing', saw(seen, /^beat Ming, ✋ over ✊/));
-  await use.filter({ hasText: /^Reel/ }).waitFor();
+  await use.filter({ hasText: /收竿|快拉竿/ }).waitFor();
   seen = m.got.length;
-  await use.filter({ hasText: 'Reel it in!' }).waitFor({ timeout: 9000 });
+  await use.filter({ hasText: '快拉竿！' }).waitFor({ timeout: 9000 });
   // Reeling in and casting again at once keeps the new line out.
   await use.evaluate((b: HTMLElement) => { b.click(); b.click(); });
   await m.wait('the catch', saw(seen, /^caught a .* cm!/));
-  await use.filter({ hasText: 'Reel it in!' }).click({ timeout: 9000 });
+  await use.filter({ hasText: '快拉竿！' }).click({ timeout: 9000 });
   await m.wait('the second catch', () => m.got.slice(seen).filter((x) => x.t === 'game' && /^caught a/.test(x.text)).length === 2);
   await new Promise((r) => setTimeout(r, 4000));
   seen = m.got.length;

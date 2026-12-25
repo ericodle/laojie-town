@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { solve, seatPose, walkPose } from '../src/art/character.ts';
 import { harbor, oldStreet, teahouseInterior } from '../src/game/templates.ts';
-import { PROP_KINDS, propDef, type PropKind } from '../src/shared/catalog.ts';
+import { PROP_KINDS, propDef, type PropKind, type Use } from '../src/shared/catalog.ts';
 import { cleanPose, mirrorPose, REST } from '../src/shared/gesture.ts';
-import { actOf, animOf, isRide, nearest, parseSpot, seatAt, spotOf } from '../src/shared/interact.ts';
+import { actOf, animOf, besideHead, FISHING, isRide, lookAt, nearest, parseSpot, seatAt, spotOf } from '../src/shared/interact.ts';
 import { DEFAULT_LOOK, HEIGHT } from '../src/shared/look.ts';
 import { blocked, buildMask, emptyPlace, type Place, type Prop } from '../src/shared/place.ts';
 
@@ -72,5 +72,29 @@ describe('poses', () => {
   it('bows forward whichever way you face', () => {
     expect(mirrorPose({ ...REST, face: 1, lean: 38 })).toMatchObject({ face: 3, lean: 38 });
     expect(mirrorPose({ ...REST, face: 0, lean: 10 }).lean).toBe(-10);
+  });
+});
+
+describe('petting', () => {
+  it('stands at the head end, with a hand coming down on the head from above', () => {
+    for (const k of ['cat', 'dog'] as const) for (const flip of [false, true]) {
+      const o: Prop = { k, x: 100, y: 100, v: 0, c: '#ffffff', s: '', flip };
+      const { w, h, use } = propDef(k), act = actOf(use!, 0)!, f = lookAt(act, o, 0, 0), at = besideHead(act.there!, o);
+      expect(at.x > o.x + w / 2, 'heads are drawn on the right').toBe(!flip);
+      expect(f).toBe(flip ? 1 : 3);
+      const hands = animOf(act, f).frames.slice(2, -1).map(({ pose }) => { const r = solve(DEFAULT_LOOK, f === 3 ? mirrorPose({ ...pose, face: 3 }) : pose, true); return r.lHand; });
+      // Up and down over the head, with next to no rubbing back and forth.
+      const span = (v: number[]) => Math.max(...v) - Math.min(...v);
+      expect(span(hands.map((p) => p.y))).toBeGreaterThan(span(hands.map((p) => p.x)));
+      for (const p of hands) expect(62 - p.y, 'above the body').toBeGreaterThan(h * 0.6);
+    }
+  });
+});
+
+describe('action prompts', () => {
+  it('are all in Chinese', () => {
+    const labels = PROP_KINDS.map((k): Use | undefined => propDef(k).use).flatMap((u) => (!u ? [] : u.kind === 'act' ? u.acts.map((a) => a.label) : u.kind === 'sit' ? [u.label, ...(u.then ? [u.then.label] : [])] : [u.label]));
+    expect(labels.length).toBeGreaterThan(25);
+    for (const l of [...labels, FISHING.label]) expect(l).toMatch(/^\p{Script=Han}+$/u);
   });
 });

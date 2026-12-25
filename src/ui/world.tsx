@@ -176,7 +176,7 @@ export function World({ profile, start: door, onProfile, onHome }: { profile: Pr
         <button class="gestures" aria-expanded={tray} onClick={() => setTray(!tray)} aria-label="Gestures">👋</button>
         <Chat lines={lines} muted={muted} me={profile.id} host={profile.host} ready={status.s === 'open'} onSend={(t) => game.current?.chat(t) ?? false} onDelete={(id) => game.current?.unchat(id)} />
       </footer>
-      {offer && status.s === 'open' && <button class="primary offer" onClick={(e) => { e.currentTarget.blur(); game.current?.use(); }}>{offer}<kbd>E</kbd></button>}
+      {offer && status.s === 'open' && <button class="primary offer" lang="zh-Hant-TW" onClick={(e) => { e.currentTarget.blur(); game.current?.use(); }}>{offer}<kbd>E</kbd></button>}
       {riddle && status.s === 'open' && <p class="riddle" role="status"><b>Lantern riddle: answer in the chat</b>{riddle}</p>}
       {duel && <div class="challenge" role="dialog" aria-label={`${duel.name} challenges you`}>
         <b>{duel.name} challenges you to rock, paper, scissors!</b>

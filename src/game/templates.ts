@@ -37,7 +37,7 @@ export function oldStreet(teahouse: string): Place {
   fill('slab', 29, 41, 6, 3);
 
   const shops: [number, number, string, string][] = [
-    [2, 0, '阿嬤豆花', '#2f7d5b'], [7, 1, '老街茶舖', '#a93345'], [12, 2, '永和書店', '#3c62b0'], [17, 3, '九份茶樓', '#2f7d5b'],
+    [2, 0, '阿嬤豆花', '#2f7d5b'], [7, 1, '永和豆漿', '#a93345'], [12, 2, '三重書店', '#3c62b0'], [17, 3, '九份茶樓', '#2f7d5b'],
     [36, 0, '柑仔店', '#3c62b0'], [41, 3, '芋圓之家', '#8a5a3b'], [46, 1, '木屐老舖', '#3f8f78'], [51, 2, '照相館', '#d94b41'],
   ];
   for (const [x, v, s, c] of shops) put('shophouse', x, 13, { v, s, c });

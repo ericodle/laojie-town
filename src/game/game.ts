@@ -1,6 +1,6 @@
 import { ridePose, seatPose, withUpper } from '../art/character.ts';
 import { mirrorPose, samplePose, type Gesture, type Pose } from '../shared/gesture.ts';
-import { actOf, animOf, findProp, FISHING, isRide, waterside, lookAt, nearest, pace, parseSpot, seatAt } from '../shared/interact.ts';
+import { actOf, animOf, besideHead, findProp, FISHING, isRide, waterside, lookAt, nearest, pace, parseSpot, seatAt } from '../shared/interact.ts';
 import type { Look } from '../shared/look.ts';
 import { arrival, buildMask, portalAt, walk, type Mask, type Place, type Portal, type Prop } from '../shared/place.ts';
 import type { ClientMsg, ChatLine, Motion, Player, ServerMsg } from '../shared/protocol.ts';
@@ -231,8 +231,8 @@ export class Game {
     const held = parseSpot(me.spot);
     let label: string | null = null;
     this.#offer = null;
-    if (this.#line) label = this.#line.told ? 'Reel it in!' : 'Reel in';
-    else if (held && me.prop) label = held.use.kind === 'ride' ? 'Hop off' : (actOf(held.use, me.prop.v)?.label ?? 'Stand up');
+    if (this.#line) label = this.#line.told ? '快拉竿！' : '收竿';
+    else if (held && me.prop) label = held.use.kind === 'ride' ? '下車' : (actOf(held.use, me.prop.v)?.label ?? '站起來');
     else {
       const taken = new Set([...this.#others.values()].flatMap((a) => (a.spot ? [a.spot] : [])));
       this.#offer = nearest(this.#scene.place, me.x, me.y, taken);
@@ -423,9 +423,9 @@ export class Game {
     const x = a.x + a.ex, y = a.y + a.ey;
     if (!a.act?.act.there || !a.act.prop) return { x, y };
     // Step beside a cat rather than standing on it. Only the drawing moves, never the real position.
-    const o = a.act.prop, half = propDef(o.k).w / 2 + 9;
-    const k = Math.min(1, (performance.now() - a.started) / 200);
-    return { x: x + (o.x + propDef(o.k).w / 2 + (a.f === 1 ? -half : half) - x) * k, y: y + (o.y + 1 - y) * k };
+    const to = besideHead(a.act.act.there, a.act.prop);
+    const k = Math.min(1, (performance.now() - a.started) / 350);
+    return { x: x + (to.x - x) * k, y: y + (to.y - y) * k };
   }
 
   #sprite(a: Avatar, now: number): HTMLCanvasElement {
