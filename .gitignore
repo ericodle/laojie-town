@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.cloudflare/
+.wrangler/
+.dev.vars*
+.env*
+!.env.example
+supabase/.temp/
+supabase/.branches/
+ignore/
+*.log

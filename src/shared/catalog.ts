@@ -1,0 +1,100 @@
+/** What can be placed in a world, and how it behaves. Drawing lives in src/art. */
+
+export const TILE = 16;
+/** Props snap to, and collisions are resolved on, a half-tile grid. */
+export const CELL = 8;
+
+export type TileDef = { id: string; name: string; group: 'Street' | 'Nature' | 'Indoor'; solid?: boolean };
+
+/** Order is the on-disk format: only ever append. */
+export const TILES: readonly TileDef[] = [
+  { id: 'grass', name: 'Grass', group: 'Nature' },
+  { id: 'meadow', name: 'Flower meadow', group: 'Nature' },
+  { id: 'dirt', name: 'Dirt', group: 'Nature' },
+  { id: 'sand', name: 'Sand', group: 'Nature' },
+  { id: 'water', name: 'Water', group: 'Nature', solid: true },
+  { id: 'cobble', name: 'Cobblestone', group: 'Street' },
+  { id: 'red-brick', name: 'Red brick', group: 'Street' },
+  { id: 'slab', name: 'Stone slabs', group: 'Street' },
+  { id: 'mossy', name: 'Mossy slabs', group: 'Street' },
+  { id: 'concrete', name: 'Concrete', group: 'Street' },
+  { id: 'asphalt', name: 'Asphalt', group: 'Street' },
+  { id: 'stairs', name: 'Stone stairs', group: 'Street' },
+  { id: 'boardwalk', name: 'Boardwalk', group: 'Street' },
+  { id: 'plank', name: 'Wood floor', group: 'Indoor' },
+  { id: 'terrazzo', name: 'Terrazzo', group: 'Indoor' },
+  { id: 'mosaic', name: 'Patterned tile', group: 'Indoor' },
+  { id: 'tatami', name: 'Tatami', group: 'Indoor' },
+  { id: 'void', name: 'Empty dark', group: 'Indoor', solid: true },
+];
+
+export const tileIndex = (id: string): number => TILES.findIndex((t) => t.id === id);
+
+/** Solid box in cells, measured from the prop's bottom-left corner: [left, width, depth]. */
+export type Box = readonly [number, number, number];
+export type SignSpec = { x: number; y: number; w: number; h: number; vertical?: boolean; ink: string; max: number };
+
+export type PropDef = {
+  name: string;
+  group: 'Buildings' | 'Food & shops' | 'Street' | 'Nature' | 'Festival' | 'Animals' | 'Indoor';
+  w: number;
+  h: number;
+  solid: readonly Box[];
+  /** 'flat' lies on the ground under everyone; 'above' hangs over everyone's heads. */
+  layer?: 'flat' | 'above';
+  variants?: readonly string[];
+  tint?: string;
+  sign?: SignSpec;
+  /** Lights that switch on after dark: [x, y, radius, color]. */
+  glow?: readonly (readonly [number, number, number, string])[];
+  steam?: readonly [number, number];
+};
+
+const WARM = '#ffb45e';
+const RED = '#ff6a45';
+
+export const PROPS = {
+  shophouse: { name: 'Shophouse', group: 'Buildings', w: 80, h: 122, solid: [[0, 10, 5]], variants: ['Red brick', 'Timber', '1970s tile', 'Teahouse'], tint: '#2f7d5b', sign: { x: 12, y: 60, w: 56, h: 13, ink: '#ffe9b0', max: 8 }, glow: [[40, 92, 34, WARM]] },
+  temple: { name: 'Temple', group: 'Buildings', w: 144, h: 120, solid: [[1, 16, 5]], tint: '#d9583b', sign: { x: 54, y: 52, w: 36, h: 11, ink: '#ffd76a', max: 6 }, glow: [[36, 78, 30, RED], [108, 78, 30, RED], [72, 90, 40, WARM]] },
+  store: { name: 'Corner store', group: 'Buildings', w: 96, h: 76, solid: [[0, 12, 5]], tint: '#3f8f78', sign: { x: 16, y: 16, w: 64, h: 12, ink: '#ffffff', max: 10 }, glow: [[48, 52, 44, '#d9f3ff']] },
+  gate: { name: 'Street gate', group: 'Buildings', w: 112, h: 88, solid: [[1, 2, 2], [11, 2, 2]], tint: '#c8483b', sign: { x: 34, y: 27, w: 44, h: 13, ink: '#ffd76a', max: 10 }, glow: [[18, 56, 22, RED], [94, 56, 22, RED]] },
+  wall: { name: 'Brick wall', group: 'Buildings', w: 32, h: 24, solid: [[0, 4, 1]] },
+  stall: { name: 'Food stall', group: 'Food & shops', w: 48, h: 56, solid: [[0, 6, 3]], variants: ['Bubble tea', 'Grilled sausage', 'Shaved ice', 'Fruit', 'Dumplings', 'Stinky tofu', 'Toys & games', 'Peanut brittle'], tint: '#d94b41', sign: { x: 5, y: 1, w: 38, h: 10, ink: '#fff4e0', max: 7 }, glow: [[24, 26, 28, WARM]], steam: [30, 26] },
+  cart: { name: 'Snack cart', group: 'Food & shops', w: 40, h: 40, solid: [[0, 5, 2]], tint: '#f0a63c', glow: [[20, 14, 20, WARM]], steam: [26, 14] },
+  claw: { name: 'Claw machine', group: 'Food & shops', w: 24, h: 44, solid: [[0, 3, 2]], tint: '#ef7fae', glow: [[12, 18, 20, '#ff9be0']] },
+  table: { name: 'Round table', group: 'Food & shops', w: 40, h: 28, solid: [[1, 3, 2]], tint: '#d94b41' },
+  bench: { name: 'Bench', group: 'Street', w: 32, h: 20, solid: [[0, 4, 1]], tint: '#9a6a42' },
+  lamp: { name: 'Street lamp', group: 'Street', w: 16, h: 60, solid: [[0, 2, 1]], glow: [[8, 9, 44, WARM]] },
+  lanterns: { name: 'Lantern string', group: 'Festival', w: 96, h: 64, solid: [], layer: 'above', variants: ['Red', 'Mixed colors'], glow: [[14, 16, 22, RED], [38, 22, 22, RED], [60, 22, 22, RED], [83, 16, 22, RED]] },
+  neon: { name: 'Vertical sign', group: 'Street', w: 18, h: 64, solid: [[0, 2, 1]], tint: '#c8483b', sign: { x: 3, y: 4, w: 12, h: 42, vertical: true, ink: '#fff4e0', max: 5 }, glow: [[9, 24, 28, '#ff8e8e']] },
+  board: { name: 'Sign board', group: 'Street', w: 32, h: 30, solid: [[0, 4, 1]], tint: '#9a6a42', sign: { x: 3, y: 4, w: 26, h: 12, ink: '#fff4e0', max: 8 } },
+  mailbox: { name: 'Post boxes', group: 'Street', w: 28, h: 30, solid: [[0, 3, 1]] },
+  scooter: { name: 'Scooter', group: 'Street', w: 32, h: 26, solid: [[0, 4, 1]], tint: '#5bb0c7' },
+  bicycle: { name: 'Bicycle', group: 'Street', w: 32, h: 22, solid: [[0, 4, 1]], tint: '#3f8f78' },
+  crates: { name: 'Crates', group: 'Street', w: 24, h: 26, solid: [[0, 3, 2]] },
+  manhole: { name: 'Manhole cover', group: 'Street', w: 16, h: 12, solid: [], layer: 'flat' },
+  banyan: { name: 'Banyan tree', group: 'Nature', w: 96, h: 92, solid: [[4, 4, 2]] },
+  tree: { name: 'Tree', group: 'Nature', w: 48, h: 60, solid: [[2, 2, 1]], variants: ['Camphor', 'Cherry blossom', 'Maple', 'Betel palm'] },
+  bamboo: { name: 'Bamboo', group: 'Nature', w: 32, h: 56, solid: [[0, 4, 1]] },
+  bush: { name: 'Bush', group: 'Nature', w: 24, h: 18, solid: [[0, 3, 1]], variants: ['Plain', 'Azalea', 'Hibiscus'] },
+  planter: { name: 'Potted plant', group: 'Nature', w: 16, h: 24, solid: [[0, 2, 1]], variants: ['Fern', 'Flowers', 'Bonsai'], tint: '#b5654a' },
+  flowers: { name: 'Flower patch', group: 'Nature', w: 24, h: 14, solid: [], layer: 'flat', tint: '#ef94b3' },
+  rock: { name: 'Rock', group: 'Nature', w: 24, h: 18, solid: [[0, 3, 1]] },
+  boat: { name: 'Wooden boat', group: 'Nature', w: 56, h: 28, solid: [[0, 7, 2]], tint: '#3f8f78' },
+  burner: { name: 'Incense burner', group: 'Festival', w: 28, h: 32, solid: [[0, 3, 2]], glow: [[14, 8, 16, RED]], steam: [14, 4] },
+  lion: { name: 'Stone lion', group: 'Festival', w: 24, h: 34, solid: [[0, 3, 1]] },
+  drum: { name: 'Festival drum', group: 'Festival', w: 28, h: 32, solid: [[0, 3, 1]], tint: '#d94b41' },
+  skylantern: { name: 'Sky lantern', group: 'Festival', w: 20, h: 72, solid: [], layer: 'above', tint: '#f08a3c', glow: [[10, 16, 30, WARM]] },
+  cat: { name: 'Street cat', group: 'Animals', w: 18, h: 16, solid: [], variants: ['Orange', 'Black', 'Calico', 'Gray'] },
+  dog: { name: 'Street dog', group: 'Animals', w: 24, h: 20, solid: [], variants: ['Black', 'Tan', 'White'] },
+  egret: { name: 'Egret', group: 'Animals', w: 16, h: 26, solid: [] },
+  rug: { name: 'Rug', group: 'Indoor', w: 48, h: 32, solid: [], layer: 'flat', tint: '#a93345' },
+  shelf: { name: 'Shelf', group: 'Indoor', w: 32, h: 44, solid: [[0, 4, 1]], variants: ['Books', 'Tea jars', 'Souvenirs'] },
+  teatable: { name: 'Tea table', group: 'Indoor', w: 40, h: 24, solid: [[0, 5, 2]], steam: [18, 6] },
+  arcade: { name: 'Arcade cabinet', group: 'Indoor', w: 20, h: 38, solid: [[0, 2, 1]], tint: '#4a63b3', glow: [[10, 14, 18, '#8fd9ff']] },
+  screen: { name: 'Folding screen', group: 'Indoor', w: 48, h: 40, solid: [[0, 6, 1]], tint: '#3f8f78' },
+} as const satisfies Record<string, PropDef>;
+
+export type PropKind = keyof typeof PROPS;
+export const PROP_KINDS = Object.keys(PROPS) as PropKind[];
+export const propDef = (k: PropKind): PropDef => PROPS[k];

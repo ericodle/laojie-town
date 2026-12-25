@@ -1,0 +1,94 @@
+import { propDef, TILE, tileIndex, type PropKind } from '../shared/catalog.ts';
+import { emptyPlace, type Place, type Prop } from '../shared/place.ts';
+
+type Extra = { v?: number; c?: string; s?: string; flip?: boolean };
+
+/** Terse drawing helpers for hand-laid places. Coordinates are in tiles. */
+function pen(p: Place) {
+  return {
+    fill(id: string, x: number, y: number, w: number, h: number) {
+      const t = tileIndex(id);
+      for (let j = Math.max(0, y); j < Math.min(p.h, y + h); j++) for (let i = Math.max(0, x); i < Math.min(p.w, x + w); i++) p.ground[j * p.w + i] = t;
+    },
+    put(k: PropKind, x: number, y: number, e: Extra = {}) {
+      const d = propDef(k);
+      const prop: Prop = { k, x: Math.round(x * 2) * (TILE / 2), y: Math.round(y * 2) * (TILE / 2), v: e.v ?? 0, c: e.c ?? d.tint ?? '#ffffff', s: e.s ?? '', flip: e.flip ?? false };
+      p.props.push(prop);
+    },
+  };
+}
+
+export function oldStreet(teahouse: string): Place {
+  const p = emptyPlace(64, 44, tileIndex('grass'));
+  const { fill, put } = pen(p);
+  // Shop floor line, the brick street, and a market plaza running down to the river.
+  fill('slab', 2, 12, 60, 3);
+  fill('red-brick', 0, 15, 64, 5);
+  fill('slab', 2, 20, 60, 1);
+  fill('cobble', 6, 21, 50, 9);
+  fill('mossy', 6, 29, 50, 1);
+  fill('boardwalk', 0, 32, 64, 2);
+  fill('meadow', 0, 30, 6, 2);
+  fill('meadow', 56, 21, 8, 10);
+  fill('water', 0, 34, 64, 6);
+  fill('sand', 0, 40, 64, 1);
+  fill('boardwalk', 29, 30, 6, 11);
+  fill('slab', 29, 21, 6, 9);
+  fill('slab', 29, 41, 6, 3);
+
+  const shops: [number, number, string, string][] = [
+    [2, 0, '阿嬤豆花', '#2f7d5b'], [7, 1, '老街茶舖', '#a93345'], [12, 2, '永和書店', '#3c62b0'], [17, 3, '九份茶樓', '#2f7d5b'],
+    [36, 0, '柑仔店', '#3c62b0'], [41, 3, '芋圓之家', '#8a5a3b'], [46, 1, '木屐老舖', '#3f8f78'], [51, 2, '照相館', '#d94b41'],
+  ];
+  for (const [x, v, s, c] of shops) put('shophouse', x, 13, { v, s, c });
+  put('temple', 24, 13, { s: '福德宮' });
+  put('store', 57, 13, { s: '好鄰居' });
+  put('lion', 24, 14.5); put('lion', 31.5, 14.5, { flip: true });
+  put('burner', 27.5, 15.5);
+  for (const x of [1, 5, 10, 15, 20, 34, 39, 44, 49, 55, 60]) put('tree', x, 5 + (x % 3), { v: x % 5 === 0 ? 1 : 0 });
+  put('neon', 22.5, 14, { s: '茶', c: '#2f7d5b' }); put('neon', 34.5, 14, { s: '冰果室', c: '#3c62b0' });
+  put('planter', 6.5, 14, { v: 1 }); put('planter', 11.5, 14); put('planter', 45.5, 14, { v: 2 }); put('planter', 50.5, 14, { v: 1 });
+  put('scooter', 13, 14.5, { c: '#d94b41' }); put('scooter', 52.5, 14.5); put('bicycle', 37.5, 14.5); put('mailbox', 56, 14.5);
+  for (const x of [4, 12, 20, 38, 46, 54]) put('lanterns', x, 18.5, { v: x === 12 || x === 46 ? 1 : 0 });
+  for (const x of [9, 25, 38, 55]) put('lamp', x, 21);
+
+  const stalls: [number, number, string, string][] = [
+    [8, 0, '珍珠奶茶', '#3f8f78'], [12, 1, '烤香腸', '#d94b41'], [16, 2, '剉冰', '#3c62b0'], [20, 3, '水果', '#ef8b43'],
+    [36, 4, '小籠包', '#d94b41'], [40, 5, '臭豆腐', '#8a5a3b'], [44, 7, '花生糖', '#ef8b43'], [48, 6, '彈珠台', '#8d5fae'],
+  ];
+  for (const [x, v, s, c] of stalls) put('stall', x, 24.5, { v, s, c });
+  for (const [x, y] of [[8, 28], [12.5, 28.5], [17, 28], [37, 28.5]]) put('table', x, y);
+  put('banyan', 48, 30); put('bench', 45, 29.5); put('bench', 54.5, 29.5);
+  put('cart', 22, 28.5); put('claw', 53, 24.5); put('claw', 54.5, 24.5, { c: '#5bb0c7' });
+  put('drum', 26, 23); put('crates', 24.5, 25);
+  put('gate', 28.5, 30, { s: '老街 LAOJIE' });
+  put('cat', 15, 21.5); put('cat', 52.5, 28.5, { v: 2, flip: true }); put('dog', 41, 20.5, { v: 1 });
+  put('boat', 10, 37); put('boat', 44, 38.5, { c: '#d94b41', flip: true });
+  put('egret', 21, 36); put('skylantern', 18, 33); put('skylantern', 47, 34, { c: '#f6c945' });
+  for (const x of [2, 7, 14, 22, 39, 47, 58]) put('bush', x, 31.5, { v: x % 3 });
+  put('bamboo', 57, 25); put('bamboo', 59, 25.5); put('bamboo', 61, 25); put('rock', 58, 29); put('flowers', 60, 28); put('tree', 60, 31, { v: 2 });
+  put('board', 35.5, 31.5, { s: '歡迎光臨' });
+
+  p.spawn = { x: 31, y: 24 };
+  p.portals.push({ x: 18, y: 13, w: 3, h: 1, to: teahouse, label: 'Teahouse' });
+  return p;
+}
+
+export function teahouseInterior(street: string): Place {
+  const p = emptyPlace(24, 18, tileIndex('void'));
+  const { fill, put } = pen(p);
+  fill('plank', 3, 4, 18, 11);
+  fill('tatami', 4, 6, 6, 4);
+  fill('mosaic', 10, 13, 4, 2);
+  for (const x of [3, 6, 9]) put('screen', x, 4.5);
+  put('shelf', 13, 5, { v: 1 }); put('shelf', 15, 5, { v: 1 }); put('shelf', 17, 5, { v: 2 }); put('shelf', 19, 5);
+  put('teatable', 5.5, 8.5);
+  put('rug', 14, 10.5); put('teatable', 14.5, 10);
+  put('table', 5, 13.5); put('table', 16.5, 13.5);
+  put('planter', 3, 6, { v: 2 }); put('planter', 20, 14.5); put('cat', 9, 11, { v: 1 });
+  put('lanterns', 4, 8); put('lanterns', 13, 8);
+  p.spawn = { x: 12, y: 12 };
+  p.light = 'dusk';
+  p.portals.push({ x: 11, y: 14, w: 2, h: 1, to: street, label: 'Old Street' });
+  return p;
+}

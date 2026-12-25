@@ -1,0 +1,165 @@
+import { AuthClient, type Session } from '@supabase/auth-js';
+import { PostgrestClient } from '@supabase/postgrest-js';
+import { dict, text } from '../shared/clean.ts';
+import { cleanGesture, type Gesture } from '../shared/gesture.ts';
+import { cleanLook, type Look } from '../shared/look.ts';
+import { packPlace, readPlace, type Place } from '../shared/place.ts';
+import { remember, remembered } from './store.ts';
+
+type Config = { url: string; key: string; guests: boolean };
+
+let config: Config;
+let auth: InstanceType<typeof AuthClient>;
+let db: PostgrestClient;
+
+export type Profile = { id: string; name: string; look: Look; fresh: boolean; host: boolean; banned: boolean };
+export type PlaceInfo = { id: string; name: string; description: string; published: boolean; home: boolean };
+export type PlaceDoc = PlaceInfo & { place: Place };
+export type SavedGesture = { id: string; mine: boolean; shared: boolean; gesture: Gesture };
+
+export class SetupError extends Error {}
+
+/** Loads the deployment's settings. The last known copy keeps cold starts fast and offline-tolerant. */
+export async function connect(onAuth: (event: string, session: Session | null) => void): Promise<void> {
+  const fetchConfig = async (): Promise<Config> => {
+    const res = await fetch('/api/config');
+    if (res.status === 503) throw new SetupError('Supabase is not configured yet');
+    if (!res.ok) throw new Error('The town server did not answer');
+    const c = (await res.json()) as Config;
+    remember('laojie:config', JSON.stringify(c));
+    return c;
+  };
+  const saved = remembered('laojie:config');
+  try { config = await fetchConfig(); } catch (e) {
+    if (e instanceof SetupError || !saved) throw e;
+    config = JSON.parse(saved) as Config;
+  }
+  auth = new AuthClient({ url: `${config.url}/auth/v1`, headers: { apikey: config.key }, storageKey: 'laojie:auth', autoRefreshToken: true, persistSession: true, detectSessionInUrl: true });
+  db = new PostgrestClient(`${config.url}/rest/v1`, {
+    headers: { apikey: config.key },
+    fetch: async (input, init) => {
+      const headers = new Headers(init?.headers);
+      const t = await token();
+      if (t) headers.set('authorization', `Bearer ${t}`);
+      return fetch(input, { ...init, headers });
+    },
+  });
+  auth.onAuthStateChange((event, session) => onAuth(event, session));
+}
+
+export const guestsAllowed = (): boolean => config.guests;
+
+export async function token(): Promise<string | null> {
+  return (await auth.getSession()).data.session?.access_token ?? null;
+}
+
+const ok = <R extends { data: unknown; error: { message: string } | null }>(r: R): NonNullable<R['data']> => {
+  if (r.error) throw new Error(r.error.message);
+  return r.data as NonNullable<R['data']>;
+};
+
+export async function signIn(email: string, password: string): Promise<void> {
+  ok(await auth.signInWithPassword({ email, password }));
+}
+
+/** Resolves to true when the account still needs its email confirmed. */
+export async function signUp(email: string, password: string, name: string): Promise<boolean> {
+  return !ok(await auth.signUp({ email, password, options: { data: { name }, emailRedirectTo: location.origin } })).session;
+}
+
+export async function signInGuest(name: string): Promise<void> {
+  ok(await auth.signInAnonymously({ options: { data: { name } } }));
+}
+
+export async function sendReset(email: string): Promise<void> {
+  ok(await auth.resetPasswordForEmail(email, { redirectTo: location.origin }));
+}
+
+export async function setPassword(password: string): Promise<void> {
+  ok(await auth.updateUser({ password }));
+}
+
+export async function signOut(): Promise<void> {
+  await auth.signOut({ scope: 'local' });
+}
+
+type ProfileRow = { id: string; name: string; look: unknown; is_host: boolean; is_banned: boolean };
+const toProfile = (r: ProfileRow): Profile => ({ id: r.id, name: r.name, look: cleanLook(r.look), fresh: Object.keys(dict(r.look)).length === 0, host: r.is_host, banned: r.is_banned });
+
+export async function myProfile(id: string): Promise<Profile> {
+  return toProfile(ok(await db.from('profiles').select('*').eq('id', id).single()) as ProfileRow);
+}
+
+export async function saveProfile(id: string, name: string, look: Look): Promise<void> {
+  ok(await db.from('profiles').update({ name: text(name, 20), look }).eq('id', id).select('id').single());
+}
+
+export async function everyone(): Promise<Profile[]> {
+  return (ok(await db.from('profiles').select('*').order('created_at', { ascending: false }).limit(200)) as ProfileRow[]).map(toProfile);
+}
+
+export async function moderate(person: string, host: boolean, banned: boolean): Promise<void> {
+  const { error } = await db.rpc('moderate', { person, host, banned });
+  if (error) throw new Error(error.message);
+}
+
+type PlaceRow = { id: string; name: string; description: string; is_published: boolean; is_home: boolean; data?: unknown };
+const toInfo = (r: PlaceRow): PlaceInfo => ({ id: r.id, name: r.name, description: r.description, published: r.is_published, home: r.is_home });
+
+export async function listPlaces(): Promise<PlaceInfo[]> {
+  return (ok(await db.from('places').select('id,name,description,is_published,is_home').order('is_home', { ascending: false }).order('name')) as PlaceRow[]).map(toInfo);
+}
+
+export async function loadPlace(id: string): Promise<PlaceDoc | null> {
+  const { data, error } = await db.from('places').select('*').eq('id', id).maybeSingle();
+  if (error) throw new Error(error.message);
+  return data ? { ...toInfo(data as PlaceRow), place: readPlace((data as PlaceRow).data) } : null;
+}
+
+const toRow = (d: PlaceDoc) => ({ id: d.id, name: text(d.name, 40), description: text(d.description, 200), is_published: d.published, data: packPlace(d.place) });
+
+export async function savePlace(d: PlaceDoc): Promise<void> {
+  ok(await db.from('places').upsert(toRow(d)).select('id').single());
+}
+
+export async function createPlaces(docs: PlaceDoc[]): Promise<void> {
+  ok(await db.from('places').insert(docs.map(toRow)).select('id'));
+}
+
+export async function makeHome(place: string): Promise<void> {
+  const { error } = await db.rpc('set_home', { place });
+  if (error) throw new Error(error.message);
+}
+
+export async function deletePlace(id: string): Promise<void> {
+  ok(await db.from('places').delete().eq('id', id).select('id').single());
+}
+
+export async function listGestures(me: string): Promise<SavedGesture[]> {
+  const rows = ok(await db.from('gestures').select('id,owner,data,is_shared').order('updated_at', { ascending: false }).limit(200)) as { id: string; owner: string; data: unknown; is_shared: boolean }[];
+  return rows.flatMap((r) => {
+    const gesture = cleanGesture(r.data);
+    return gesture ? [{ id: r.id, mine: r.owner === me, shared: r.is_shared, gesture }] : [];
+  });
+}
+
+export async function saveGesture(id: string | null, gesture: Gesture, shared: boolean): Promise<string> {
+  const row = { data: gesture, is_shared: shared };
+  const q = id ? db.from('gestures').update(row).eq('id', id) : db.from('gestures').insert(row);
+  return (ok(await q.select('id').single()) as { id: string }).id;
+}
+
+export async function deleteGesture(id: string): Promise<void> {
+  ok(await db.from('gestures').delete().eq('id', id).select('id').single());
+}
+
+/** crypto.randomUUID needs iOS 15.4 and a secure origin; this works on everything we support. */
+export function newId(): string {
+  const b = crypto.getRandomValues(new Uint8Array(16));
+  b[6] = (b[6] & 15) | 64;
+  b[8] = (b[8] & 63) | 128;
+  const h = Array.from(b, (v) => v.toString(16).padStart(2, '0')).join('');
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+}
+
+export const problem = (e: unknown): string => (e instanceof Error ? e.message : 'Something went wrong');
