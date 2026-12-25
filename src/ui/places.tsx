@@ -36,13 +36,13 @@ function NewStreet({ onBuilt }: { onBuilt: (id: string) => Promise<void> }) {
 export function Places({ places, here, host, reload, onGo, onEdit, onClose }: { places: PlaceInfo[]; here: string | null; host: boolean; reload: () => Promise<void>; onGo: (id: string) => void; onEdit: (d: PlaceDoc) => void; onClose: () => void }) {
   const [adding, setAdding] = useState(false);
   const task = useTask();
-  useEffect(() => { void task.run(reload); }, []);
+  useEffect(() => { void task.run(async () => { await reload(); if (host) await api.closeRooms(); }); }, []);
   const streets = places.filter((p) => !p.street);
   const inside = (id: string) => places.filter((p) => p.street === id);
   const edit = (id: string) => task.run(async () => { const d = await api.loadPlace(id); if (!d) throw new Error('That place no longer exists'); onEdit(d); });
   const remove = (p: PlaceInfo) => {
     const n = inside(p.id).length;
-    if (confirm(`Delete “${p.name}”${n ? ` and the ${n === 1 ? 'building' : `${n} buildings`} on it` : ''}? This can’t be undone.`)) void task.run(async () => { await api.deletePlace(p.id); await reload(); });
+    if (confirm(`Delete “${p.name}”${n ? ` and the ${n === 1 ? 'building' : `${n} buildings`} on it` : ''}? This can’t be undone.`)) void task.run(async () => { try { await api.deletePlace(p.id); } finally { await reload(); } });
   };
   const row = (p: PlaceInfo) => (
     <li key={p.id} class={p.street ? 'building' : ''}>

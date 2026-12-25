@@ -159,10 +159,32 @@ export async function deletePlace(id: string): Promise<void> {
   await closeRooms(gone);
 }
 
-/** Shows people out of places that no longer exist or are no longer open. */
-export async function closeRooms(ids: string[]): Promise<void> {
+const UNSWEPT = 'laojie.unswept';
+const unswept = (): string[] => { try { return (JSON.parse(remembered(UNSWEPT) ?? '[]') as unknown[]).filter((x) => typeof x === 'string'); } catch { return []; } };
+
+/**
+ * Shows people out of places that no longer exist or are no longer open. Places are
+ * remembered until that has worked, since a deleted one can't be picked from a list again.
+ */
+export async function closeRooms(ids: string[] = []): Promise<void> {
+  const left = new Set([...unswept(), ...ids]);
+  if (!left.size) return;
+  const keep = () => remember(UNSWEPT, JSON.stringify([...left]));
+  keep();
   const headers = { authorization: `Bearer ${await token()}`, 'content-type': 'application/json' };
-  await Promise.all(ids.map((place) => fetch('/api/evict', { method: 'POST', headers, body: JSON.stringify({ place }) })));
+  await Promise.all([...left].map(async (place) => {
+    const res = await fetch('/api/evict', { method: 'POST', headers, body: JSON.stringify({ place }) }).catch(() => null);
+    if (res?.ok) left.delete(place);
+  }));
+  keep();
+  if (left.size) throw new Error('That was saved, but people may still be inside. Open Streets again in a minute to finish.');
+}
+
+/** Names of the people in each place this person may enter. */
+export async function whoIsOut(): Promise<Record<string, string[]>> {
+  const res = await fetch('/api/around', { headers: { authorization: `Bearer ${await token()}` } });
+  if (!res.ok) throw new Error('Couldn’t see who is out');
+  return (await res.json()) as Record<string, string[]>;
 }
 
 export async function listGestures(me: string): Promise<SavedGesture[]> {

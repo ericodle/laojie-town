@@ -55,14 +55,25 @@ export function ClawMachine({ toys, prize, onDrop, onAgain, onClose }: { toys: {
   }, [toys]);
   const drop = () => { const x = Math.round(at.current); claw.current?.classList.add('down'); setDropped(x); onDrop(x); };
   const done = prize !== undefined;
+  // The room may have turned us down, or the connection may have dropped mid-turn.
+  const [stuck, setStuck] = useState(false);
+  const [tries, setTries] = useState(0);
+  const waiting = !done && (!toys || dropped !== null);
+  useEffect(() => {
+    setStuck(false);
+    if (!waiting) return;
+    const t = setTimeout(() => setStuck(true), 3000);
+    return () => clearTimeout(t);
+  }, [waiting, toys, tries]);
+  const again = () => { setTries((n) => n + 1); onAgain(); };
   return (
     <Sheet title="Claw machine" onClose={onClose}>
       <div class="cabinet">
         <div ref={claw} class={`claw ${dropped !== null ? 'down' : ''}`} style={dropped !== null ? { left: `${dropped}%` } : undefined}>{prize && <span>{prize}</span>}</div>
         {toys?.map((t, i) => (prize && t.e === prize && dropped !== null && Math.abs(t.x - dropped) <= 7 ? null : <span key={i} class="toy" style={{ left: `${t.x}%` }}>{t.e}</span>))}
       </div>
-      <p class="outcome" role="status">{!done ? 'Line up the claw with a prize.' : prize ? `You won a ${prize}!` : 'So close. It slipped away.'}</p>
-      {done ? <button class="primary" onClick={onAgain}>Play again</button> : <button class="primary" disabled={!toys || dropped !== null} onClick={drop}>Drop the claw</button>}
+      <p class="outcome" role="status">{stuck ? 'The machine needs a moment.' : !done ? 'Line up the claw with a prize.' : prize ? `You won a ${prize}!` : 'So close. It slipped away.'}</p>
+      {done || stuck ? <button class="primary" onClick={again}>{stuck ? 'Try again' : 'Play again'}</button> : <button class="primary" disabled={!toys || dropped !== null} onClick={drop}>Drop the claw</button>}
     </Sheet>
   );
 }

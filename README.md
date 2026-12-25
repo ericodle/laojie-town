@@ -67,9 +67,13 @@ Each code works once, for that address only, for 14 days. The database enforces 
 
 To hand the town over, change `TOWN_HOST` and deploy again. The former host becomes an ordinary player.
 
+### Home screen
+
+After signing in, everyone lands on a home screen that shows who is out on each street, with a button to walk in. The host's version also has the tools for inviting people and building streets. Get back to it from **☰ → Home screen**.
+
 ### Streets
 
-A town can have up to five streets, opened from **☰ → Streets → New street**. Start from the Old Street, the Fishing Harbor, or an empty meadow. Each street has its own crowd and its own chat, and can have up to eight buildings with doors to step through. Deleting a street shows everyone out and erases its chat.
+A town can have up to five streets, opened from **☰ → Streets → New street**. Start from the Old Street, the Fishing Harbor, or an empty meadow. Each street has its own crowd and its own chat, and can have up to eight buildings with doors to step through. Deleting a street shows everyone out and erases its chat. Closing a street to visitors closes its buildings too.
 
 ### Games
 

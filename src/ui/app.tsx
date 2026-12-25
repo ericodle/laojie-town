@@ -3,6 +3,7 @@ import * as api from '../lib/api.ts';
 import type { Profile } from '../lib/api.ts';
 import { Auth, NewPassword } from './auth.tsx';
 import { Backdrop } from './backdrop.tsx';
+import { Home } from './home.tsx';
 import { Wardrobe } from './wardrobe.tsx';
 import { World } from './world.tsx';
 
@@ -13,6 +14,8 @@ export function App() {
   const [user, setUser] = useState<string | null | undefined>(undefined);
   const [recovering, setRecovering] = useState(false);
   const [tries, setTries] = useState(0);
+  /** The place they went into, or null while on the home screen. */
+  const [visiting, setVisiting] = useState<string | null>(null);
 
   useEffect(() => {
     api.connect((event, session) => {
@@ -23,6 +26,7 @@ export function App() {
   }, []);
 
   useEffect(() => {
+    setVisiting(null);
     if (user === undefined) return;
     if (user === null) { setStage({ at: 'auth' }); return; }
     if (recovering) { setStage({ at: 'reset', id: user }); return; }
@@ -40,5 +44,6 @@ export function App() {
   const update = (p: Profile) => setStage({ at: 'in', profile: p });
   if (profile.banned) return <main class="front"><Backdrop /><div class="card"><h1>You can’t enter this town</h1><p>The host has closed your account here.</p><nav class="links"><button onClick={() => void api.signOut()}>Sign out</button></nav></div></main>;
   if (profile.fresh) return <main class="front"><Backdrop /><Wardrobe profile={profile} onSaved={(name, look) => update({ ...profile, name, look, fresh: false })} /></main>;
-  return <World key={profile.id} profile={profile} onProfile={update} />;
+  if (!visiting) return <Home key={profile.id} profile={profile} onProfile={update} onEnter={setVisiting} />;
+  return <World key={profile.id} profile={profile} start={visiting} onProfile={update} onHome={() => setVisiting(null)} />;
 }

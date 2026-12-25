@@ -78,7 +78,7 @@ export class Game {
   #offered: string | null = null;
   #looked = 0;
   /** Our own line in the water: when something bites, once the room has said. */
-  #line: { bite: number; told: boolean } | null = null;
+  #line: { at: number; bite: number; told: boolean } | null = null;
 
   constructor(canvas: HTMLCanvasElement, placeId: string, place: Place, self: Self, from: string | null, token: () => Promise<string | null>, muted: Set<string>, on: GameEvents) {
     this.placeId = placeId;
@@ -143,7 +143,7 @@ export class Game {
     if (!this.#net.send({ t: 'fish', go: 'cast', f })) return;
     this.#fishing(this.#me, f);
     this.#sent.f = f;
-    this.#line = { bite: Infinity, told: false };
+    this.#line = { at: performance.now(), bite: Infinity, told: false };
     this.#look(true);
   }
 
@@ -303,9 +303,10 @@ export class Game {
       case 'fishing': { const a = this.#others.get(m.id); if (a && !a.spot) this.#fishing(a, m.f); return; }
       case 'bite': if (this.#line) this.#line.bite = performance.now() + m.ms; return;
       case 'game': {
+        // Our own rod is put away as we reel in; by now another line may be out.
         const a = m.id === this.#me.id ? this.#me : this.#others.get(m.id);
         if (a && this.#muted.has(a.id)) return;
-        if (a) { if (m.game === 'fish') this.#stow(a); if (m.emote) a.shout = { text: m.emote, until: performance.now() + 3000 }; }
+        if (a) { if (m.game === 'fish' && a !== this.#me) this.#stow(a); if (m.emote) a.shout = { text: m.emote, until: performance.now() + 3000 }; }
         return this.#on.game(m);
       }
       case 'duel': if (!this.#muted.has(m.from)) this.#on.game(m); return;
@@ -404,6 +405,8 @@ export class Game {
       navigator.vibrate?.(80);
       this.#look(true);
     } else if (line && now > line.bite + 3000) this.#reel();
+    // The room never took the cast: we were too quick, or the connection dropped.
+    else if (line && line.bite === Infinity && now > line.at + 5000) { this.#stow(me); this.#look(true); }
     this.#look();
     if (!this.asleep) this.#draw(now);
   };

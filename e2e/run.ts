@@ -73,7 +73,8 @@ try {
   await until('server', async () => { try { return (await fetch(`${BASE}/api/config`)).ok; } catch { return false; } }, 30000);
 
   const csp = (await head()).get('content-security-policy') ?? '';
-  assert.ok(csp.includes(`connect-src 'self' ${local.supabaseUrl};`), 'the page may only talk to its own database');
+  const live = town.url ? `wss://${new URL(town.url).host}` : 'wss:';
+  assert.ok(csp.includes(`connect-src 'self' ${live} ${local.supabaseUrl};`), 'the page may only talk to its own town and database');
 
   assert.equal(((await (await fetch(`${BASE}/manifest.webmanifest`)).json()) as { name: string }).name, town.name);
 
@@ -107,7 +108,9 @@ try {
   await shot(host, '03-wardrobe-emblem');
   await host.getByRole('tab', { name: 'Clothes' }).click();
   await shot(host, '04-wardrobe-clothes');
-  await host.getByRole('button', { name: 'Enter town' }).click();
+  await host.getByRole('button', { name: 'Save and continue' }).click();
+  await host.getByText('Your town is empty').waitFor();
+  await shot(host, '33-empty-town');
   await host.getByRole('button', { name: 'Build the starter town' }).click();
   await host.getByPlaceholder('Say something').waitFor();
   await host.waitForTimeout(500);
@@ -149,6 +152,7 @@ try {
   const stand = async (x: number, y: number) => {
     sql(`update places set data = jsonb_set(data, '{spawn}', '{"x":${Math.floor(x / 16)},"y":${Math.floor(y / 16)}}') where id='${street}'`);
     await host.reload();
+    await host.getByRole('button', { name: /^Enter / }).click();
     await host.getByPlaceholder('Say something').waitFor();
   };
   const near = async (k: string, dx: number, dy: number) => { const o = spots.find((p) => p.k === k)!; await stand(o.x + dx, o.y + dy); };
@@ -305,7 +309,13 @@ try {
     await guest.getByRole('button', { name: 'Hairstyle: Bun', exact: true }).click();
     await guest.waitForTimeout(250);
     await shot(guest, '12-phone-wardrobe');
-    await guest.getByRole('button', { name: 'Enter town' }).click();
+    await guest.getByRole('button', { name: 'Save and continue' }).click();
+    await guest.getByRole('heading', { name: 'Hi, 阿公!' }).waitFor();
+    await guest.getByText('Mei, Ming').or(guest.getByText('Ming, Mei')).waitFor();
+    assert.equal(await guest.getByRole('button', { name: /Invite|Build streets/ }).count(), 0, 'only the host gets the host’s tools');
+    await guest.waitForTimeout(300);
+    await shot(guest, '34-phone-home');
+    await guest.getByRole('button', { name: 'Enter Old Street' }).click();
     await guest.getByRole('button', { name: 'People here: 3' }).waitFor();
     const cdp = await phone.newCDPSession(guest);
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 200, y: 400 }] });
@@ -403,7 +413,39 @@ try {
   await shot(host, '27-claw');
   await host.getByRole('button', { name: 'Drop the claw' }).click();
   await host.getByText(/You won a|It slipped away/).waitFor();
+  // A turn the room never answers can be tried again.
+  const deaf = (on: boolean) => host.evaluate((off) => {
+    const w = window as unknown as { real?: typeof WebSocket.prototype.send };
+    w.real ??= WebSocket.prototype.send;
+    const { real } = w;
+    WebSocket.prototype.send = off ? function (this: WebSocket, d) { if (!String(d).includes('"claw"')) real.call(this, d); } : real;
+  }, on);
+  await deaf(true);
+  await host.getByRole('button', { name: 'Play again' }).click();
+  await host.getByRole('button', { name: 'Try again' }).waitFor();
+  await deaf(false);
+  await host.getByRole('button', { name: 'Try again' }).click();
+  await deaf(true);
+  await host.getByRole('button', { name: 'Drop the claw' }).click();
+  await host.getByRole('button', { name: 'Try again' }).waitFor();
+  await deaf(false);
+  await host.getByRole('button', { name: 'Try again' }).click();
+  await host.getByRole('button', { name: 'Drop the claw' }).click();
+  await host.getByText(/You won a|It slipped away/).waitFor();
   await host.getByRole('button', { name: 'Close Claw machine' }).click();
+
+  // Someone who has used up their turns can still finish one, and a reconnection doesn't lose it.
+  const rui = await bot('Rui');
+  const first = await rui.enter(street);
+  for (let i = 0; i < 9; i++) first.send({ t: 'claw' });
+  await first.wait('the limit', (x) => x.t === 'note' && /One moment/.test(x.text));
+  const second = await rui.enter(street);
+  await until('the old connection to close', () => first.closed() === 4001);
+  await new Promise((r) => setTimeout(r, 300));
+  second.send({ t: 'claw', x: first.got.filter((x) => x.t === 'claw').pop()!.toys[2].x });
+  await second.wait('the finished turn', (x) => x.t === 'grabbed' && x.e);
+  second.ws.close();
+
   m.send({ t: 'claw' });
   await m.wait('a full machine', (x) => x.t === 'claw' && x.toys.length === 5);
   m.send({ t: 'claw', x: m.got.filter((x) => x.t === 'claw').pop()!.toys[2].x });
@@ -421,8 +463,12 @@ try {
   await m.wait('a duel while fishing', saw(seen, /^beat Ming, ✋ over ✊/));
   await use.filter({ hasText: /^Reel/ }).waitFor();
   seen = m.got.length;
-  await use.filter({ hasText: 'Reel it in!' }).click({ timeout: 9000 });
+  await use.filter({ hasText: 'Reel it in!' }).waitFor({ timeout: 9000 });
+  // Reeling in and casting again at once keeps the new line out.
+  await use.evaluate((b: HTMLElement) => { b.click(); b.click(); });
   await m.wait('the catch', saw(seen, /^caught a .* cm!/));
+  await use.filter({ hasText: 'Reel it in!' }).click({ timeout: 9000 });
+  await m.wait('the second catch', () => m.got.slice(seen).filter((x) => x.t === 'game' && /^caught a/.test(x.text)).length === 2);
   await new Promise((r) => setTimeout(r, 4000));
   seen = m.got.length;
   m.send({ t: 'fish', go: 'cast', f: 0 });
@@ -486,10 +532,92 @@ try {
   await until('the full list', () => host.getByRole('button', { name: 'New street' }).isDisabled());
   await host.waitForTimeout(300);
   await shot(host, '24-streets');
-  await host.locator('.list li', { hasText: 'Pier 39½' }).getByRole('button', { name: 'Delete' }).click();
-  await until('people to be shown out', () => away.closed() === 4005);
+
+  // Closing a street closes its buildings, for people inside and people arriving.
+  const shed = sql(`select id from places where street = '${pier}'`);
+  const pierRow = host.locator('.list li:not(.building)', { hasText: 'Pier 39½' });
+  const inside = await (await bot('Guest')).enter(shed);
+  inside.send({ t: 'move', x: 100, y: 100, dx: 0, dy: 0, f: 0 });
+  const openDoor = host.getByLabel('Open to visitors');
+  const editPier = async () => { await pierRow.getByRole('button', { name: 'Edit' }).click(); await host.locator('.builder').waitFor(); };
+  await editPier();
+  await host.getByRole('tab', { name: 'Place' }).or(host.locator('.builder').getByRole('button', { name: 'Place', exact: true })).first().click();
+  await openDoor.click();
+  await host.getByRole('button', { name: 'Save', exact: true }).click();
+  await until('the street to empty', () => away.closed() === 4005);
+  await until('the teahouse to empty', () => inside.closed() === 4005);
+  assert.equal((await ming.enter(shed)).closed(), 4004, 'the teahouse is closed too');
+  await openDoor.click();
+  await host.getByRole('button', { name: 'Save', exact: true }).click();
+  await until('the street to reopen', () => sql(`select is_published from places where id = '${pier}'`) === 't');
+  await host.getByRole('button', { name: 'Close builder' }).click();
+  assert.equal((await ming.enter(shed)).closed(), 0, 'and opens with it again');
+
+  // A door left behind by a deleted building can still be taken out.
+  sql(`delete from places where id = '${shed}'`);
+  sql(`update places set data = jsonb_set(data, '{portals}', jsonb_build_array(jsonb_build_object('x', 0, 'y', 0, 'w', data->'w', 'h', data->'h', 'to', '${shed}', 'label', 'Nowhere'))) where id = '${pier}'`);
+  await menu('Streets');
+  await editPier();
+  await host.getByRole('tab', { name: 'Portals' }).or(host.locator('.builder').getByRole('button', { name: 'Portals', exact: true })).first().click();
+  const plan = (await host.locator('.builder > canvas').boundingBox())!;
+  await host.mouse.click(plan.x + plan.width / 2, plan.y + plan.height / 2);
+  await host.waitForTimeout(300);
+  await shot(host, '32-door');
+  await host.getByRole('button', { name: 'Remove portal' }).click();
+  await host.getByRole('button', { name: 'Save', exact: true }).click();
+  await until('the door to go', () => sql(`select jsonb_array_length(data->'portals') from places where id = '${pier}'`) === '0');
+  await host.getByRole('button', { name: 'Close builder' }).click();
+
+  // If showing people out fails, the host hears about it and the next visit finishes the job.
+  const last = await ming.enter(pier);
+  last.send({ t: 'move', x: 100, y: 100, dx: 0, dy: 0, f: 0 });
+  const known = errors.length;
+  await host.route('**/api/evict', (r) => r.abort());
+  await menu('Streets');
+  await pierRow.getByRole('button', { name: 'Delete' }).click();
+  await host.getByText('people may still be inside').waitFor();
+  assert.equal(last.closed(), 0);
+  // Only the refusal staged here is forgiven.
+  assert.ok(errors.slice(known).every((e) => /ERR_FAILED/.test(e)), 'nothing else went wrong');
+  errors.length = known;
+  await host.unroute('**/api/evict');
+  await host.getByRole('button', { name: 'Close Streets' }).click();
+  await menu('Streets');
+  await until('people to be shown out', () => last.closed() === 4005);
+  await until('nothing left to do', () => host.evaluate(() => localStorage.getItem('laojie.unswept') === '[]'));
   await until('the street and its teahouse to go', () => sql(`select count(*) from places where id = '${pier}' or street = '${pier}'`) === '0');
   await host.getByRole('button', { name: 'Close Streets' }).click();
+
+  step('the host runs the town from the home screen');
+  await host.getByRole('button', { name: 'Menu' }).click();
+  await host.getByRole('button', { name: 'Home screen' }).click();
+  await until('the host to leave the street', () => m.got.some((x) => x.t === 'leave' && x.id === mei && m.got.indexOf(x) > mark));
+  await host.getByText(/friends moved in, \d+ invited/).waitFor();
+  await host.waitForTimeout(400);
+  await shot(host, '35-host-home');
+  await host.getByRole('button', { name: /^Build streets/ }).click();
+  await host.locator('.list li', { hasText: 'Lane 1' }).getByRole('button', { name: 'Edit' }).click();
+  await host.locator('.builder').waitFor();
+  await host.getByRole('button', { name: 'Close builder' }).click();
+  await host.getByRole('button', { name: 'Invite and manage people' }).click();
+  await host.getByLabel('Invite someone by email').fill(`home-${run}@example.com`);
+  await host.getByRole('button', { name: 'Invite', exact: true }).click();
+  await host.getByText('is ready. Send it now').waitFor();
+  await host.waitForTimeout(300);
+  await shot(host, '36-host-home-invite');
+  await host.getByRole('button', { name: 'Close Residents' }).click();
+  await host.getByRole('button', { name: 'Your character' }).click();
+  await host.getByRole('tab', { name: 'Accessories' }).click();
+  await host.getByRole('button', { name: 'Hat: Baseball cap' }).click();
+  await host.getByRole('button', { name: 'Earrings: Hoops' }).click();
+  await host.waitForTimeout(300);
+  await shot(host, '37-accessories');
+  await host.getByRole('button', { name: 'Save', exact: true }).click();
+  await until('the cap to be saved', () => sql(`select look->>'hat' from profiles where id = '${mei}'`) === 'baseball-cap');
+  assert.equal((await fetch(`${BASE}/api/around`)).status, 400, 'strangers can’t see who is out');
+  await host.getByRole('button', { name: 'Enter Old Street' }).click();
+  await host.getByPlaceholder('Say something').waitFor();
+  await m.wait('the new cap', (x) => x.t === 'join' && x.player.id === mei && x.player.look.hat === 'baseball-cap');
 
   step('a flood of messages ends the connection');
   const noisy = await (await bot('Noisy')).enter(street);
@@ -513,7 +641,7 @@ try {
   step('the app shell loads offline');
   await guest.evaluate(() => navigator.serviceWorker.ready);
   await guest.reload();
-  await guest.getByPlaceholder('Say something').waitFor();
+  await guest.getByRole('button', { name: /^Enter / }).waitFor();
   const real = errors.length;
   await phone.setOffline(true);
   await guest.reload();

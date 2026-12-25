@@ -12,6 +12,8 @@ try { process.loadEnvFile('.env.town'); } catch (e) { if ((e as { code?: string 
 export const town = {
   /** What the town is called: in the browser tab, on the home screen, and on the front gate. */
   name: process.env.TOWN_NAME ?? 'Laojie Town',
+  /** The town's own address, if you want the browser held to that one alone. */
+  url: process.env.TOWN_URL ?? '',
   /** Cloudflare Worker name; also the first part of your workers.dev address. */
   worker: 'laojie-town',
   supabaseUrl: process.env.TOWN_SUPABASE_URL ?? 'https://YOUR-PROJECT.supabase.co',

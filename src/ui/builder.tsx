@@ -403,8 +403,8 @@ export function Builder({ doc, places, onSaved, onClose }: { doc: PlaceDoc; plac
             <PropForm prop={next} onChange={(d) => setNext({ ...next, ...d })} />
             <p class="hint">{place.current.props.length} of {MAX_PROPS} pieces used</p>
           </>}
-          {tool === 'portals' && (!places.some((o) => o.id !== doc.id) ? <p class="hint">Doors lead between a street and its buildings. Add a building to this street first.</p> : portal && <div class="form">
-            <label>Leads to<select value={portal.to} onChange={(e) => { mark(); portal.to = e.currentTarget.value; refresh(); }}>{places.filter((o) => o.id !== doc.id).map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select></label>
+          {tool === 'portals' && (!portal && !places.some((o) => o.id !== doc.id) ? <p class="hint">Doors lead between a street and its buildings. Add a building to this street first.</p> : portal && <div class="form">
+            <label>Leads to<select value={portal.to} onChange={(e) => { mark(); portal.to = e.currentTarget.value; refresh(); }}>{!places.some((o) => o.id === portal.to) && <option value={portal.to}>Somewhere that isn’t on this street</option>}{places.filter((o) => o.id !== doc.id).map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select></label>
             <label>Label<input maxLength={24} value={portal.label} onInput={(e) => { portal.label = e.currentTarget.value; refresh(); }} /></label>
             <button onClick={() => { mark(); place.current.portals = place.current.portals.filter((o) => o !== portal); setPortal(null); }}>Remove portal</button>
           </div>)}

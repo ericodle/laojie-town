@@ -32,6 +32,8 @@ const naming = (): Plugin => {
 /** Response headers for the page. The browser may only talk to this town and its own database. */
 const headers = (): Plugin => {
   let db = '';
+  // Safari before 15.4 doesn't count the page's own live connection as 'self', so it has to be spelled out.
+  const live = town.url ? `wss://${new URL(town.url).host}` : 'wss:';
   return {
     name: 'town-headers',
     apply: 'build',
@@ -39,7 +41,7 @@ const headers = (): Plugin => {
     generateBundle() {
       if (this.environment.name !== 'client') return;
       this.emitFile({ type: 'asset', fileName: '_headers', source: `/*
-  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ${db}; manifest-src 'self'; worker-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ${live} ${db}; manifest-src 'self'; worker-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'
   Strict-Transport-Security: max-age=31536000
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY

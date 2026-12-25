@@ -26,11 +26,13 @@ export default {
         { status: ready ? 200 : 503, headers: SECURE },
       );
     }
-    const ws = url.pathname.startsWith('/ws/');
-    if (!ws && !(url.pathname === '/api/evict' && request.method === 'POST')) return Response.json({ error: 'not found' }, { status: 404, headers: SECURE });
-    const { success } = await env.DOOR.limit({ key: `${ws ? 'enter' : 'evict'}:${request.headers.get('cf-connecting-ip') ?? 'local'}` });
+    const kind = url.pathname.startsWith('/ws/') ? 'enter'
+      : url.pathname === '/api/evict' && request.method === 'POST' ? 'evict'
+        : url.pathname === '/api/around' && request.method === 'GET' ? 'around' : null;
+    if (!kind) return Response.json({ error: 'not found' }, { status: 404, headers: SECURE });
+    const { success } = await env.DOOR.limit({ key: `${kind}:${request.headers.get('cf-connecting-ip') ?? 'local'}` });
     if (!success) return Response.json({ error: 'slow down' }, { status: 429, headers: SECURE });
-    return ws ? enter(request, env, ctx, url) : evict(request, env, ctx);
+    return kind === 'enter' ? enter(request, env, ctx, url) : kind === 'evict' ? evict(request, env, ctx) : around(request, env, ctx);
   },
 } satisfies ExportedHandler<Env>;
 
@@ -51,11 +53,25 @@ async function evict(request: Request, env: Env, ctx: ExecutionContext): Promise
   if (!host.ok || (await host.json()) !== true) return Response.json({ error: 'host only' }, { status: 403, headers: SECURE });
   // What happens comes from the database, never from the request.
   const rows = async (path: string) => { const r = await ask(env, token, path); return r.ok ? ((await r.json()) as { id: string; is_banned?: boolean; is_published?: boolean }[]) : null; };
-  const [who, places] = await Promise.all([person ? rows(`profiles?id=eq.${person}&select=is_banned`) : [], rows(`places?select=id,is_published${place ? `&id=eq.${place}` : ''}`)]);
+  // A street comes with its buildings, which close when it does.
+  const [who, places] = await Promise.all([person ? rows(`profiles?id=eq.${person}&select=is_banned`) : [], rows(`places?select=id,is_published${place ? `&or=(id.eq.${place},street.eq.${place})` : ''}`)]);
   if (!who || !places) return Response.json({ error: 'database unavailable' }, { status: 502, headers: SECURE });
   if (person && who[0]?.is_banned) await Promise.all(places.map((p) => ctx.exports.Room.getByName(p.id).evict(person)));
-  if (place && !places[0]?.is_published) await ctx.exports.Room.getByName(place).shut(!places.length);
+  const target = places.find((p) => p.id === place);
+  if (place && !target) await ctx.exports.Room.getByName(place).shut(true);
+  else if (place && !target?.is_published) await Promise.all(places.map((p) => ctx.exports.Room.getByName(p.id).shut(false)));
   return new Response(null, { status: 204, headers: SECURE });
+}
+
+/** Who is out, for the home screen. The database lists only the places the caller may enter. */
+async function around(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+  const token = request.headers.get('authorization')?.replace(/^Bearer /, '') ?? '';
+  if (!JWT.test(token)) return Response.json({ error: 'bad request' }, { status: 400, headers: SECURE });
+  const res = await ask(env, token, 'places?select=id&limit=60');
+  if (!res.ok) return Response.json({ error: 'not allowed' }, { status: res.status >= 500 ? 502 : 403, headers: SECURE });
+  const places = (await res.json()) as { id: string }[];
+  const names = await Promise.all(places.map((p) => ctx.exports.Room.getByName(p.id).names()));
+  return Response.json(Object.fromEntries(places.map((p, i) => [p.id, names[i]])), { headers: SECURE });
 }
 
 /** Browsers hide HTTP errors on WebSocket upgrades, so refusals are sent as close codes instead. */
@@ -105,10 +121,9 @@ const LIMITS = { act: { burst: 30, rate: 15 }, chat: { burst: 5, rate: 0.7 }, ga
  * hibernate (and stop using free-tier quota) whenever nobody is acting.
  */
 export class Room extends DurableObject<Env> {
-  /** By person, not by connection, so reconnecting doesn't earn a fresh allowance. */
-  /** Lines in the water and claws in play. Losing these to a restart only costs a turn. */
+  /** Lines in the water. A cast is over in seconds, sooner than an idle room goes to sleep. */
   #casts = new Map<string, number>();
-  #claws = new Map<string, Toy[]>();
+  /** By person, not by connection, so reconnecting doesn't earn a fresh allowance. */
   #buckets = new Map<string, Record<keyof typeof LIMITS, Bucket>>();
 
   constructor(ctx: DurableObjectState, env: Env) {
@@ -117,6 +132,8 @@ export class Room extends DurableObject<Env> {
     ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS scores (who TEXT NOT NULL, game TEXT NOT NULL, name TEXT NOT NULL, wins INTEGER NOT NULL, best INTEGER NOT NULL, PRIMARY KEY (who, game))');
     ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS duels (a TEXT NOT NULL, b TEXT NOT NULL, hand INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (a, b))');
     ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS riddle (one INTEGER PRIMARY KEY CHECK (one = 1), n INTEGER NOT NULL, open INTEGER NOT NULL)');
+    // Kept on disk because someone alone can watch the claw swing for longer than the room stays awake.
+    ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS claws (who TEXT PRIMARY KEY, toys TEXT NOT NULL)');
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair(PING, PONG));
   }
 
@@ -135,6 +152,10 @@ export class Room extends DurableObject<Env> {
     return new Response(null, { status: 101, webSocket: client, headers: { 'sec-websocket-protocol': PROTOCOL } });
   }
 
+  names(): string[] {
+    return this.#players('').map((p) => p.name);
+  }
+
   evict(id: string): void {
     for (const ws of this.ctx.getWebSockets(id)) ws.close(CLOSE.kicked, 'The host asked you to leave');
   }
@@ -142,7 +163,7 @@ export class Room extends DurableObject<Env> {
   /** Closes the place to visitors, and forgets what was said there if it is gone for good. */
   shut(gone: boolean): void {
     for (const ws of this.ctx.getWebSockets()) if (gone || !(ws.deserializeAttachment() as Player | null)?.host) ws.close(CLOSE.shut, 'This place has closed');
-    if (gone) for (const table of ['chat', 'scores', 'duels', 'riddle']) this.ctx.storage.sql.exec(`DELETE FROM ${table}`);
+    if (gone) for (const table of ['chat', 'scores', 'duels', 'riddle', 'claws']) this.ctx.storage.sql.exec(`DELETE FROM ${table}`);
   }
 
   webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer): void {
@@ -218,7 +239,8 @@ export class Room extends DurableObject<Env> {
         if (me.host) this.#broadcast({ t: 'updated' });
         return;
       case 'dice': case 'riddle': case 'fish': case 'claw': case 'duel': case 'scores':
-        if (this.#allow(me.id, 'game')) this.#game(ws, me, msg); else this.#send(ws, { t: 'note', text: 'One moment. Give the others a turn.' });
+        // Finishing a turn is free: starting it already counted.
+        if ((msg.t === 'fish' && msg.go === 'reel' && this.#casts.has(me.id)) || (msg.t === 'claw' && typeof msg.x === 'number' && this.#toys(me.id)) || this.#allow(me.id, 'game')) this.#game(ws, me, msg); else this.#send(ws, { t: 'note', text: 'One moment. Give the others a turn.' });
     }
   }
 
@@ -257,13 +279,14 @@ export class Room extends DurableObject<Env> {
         return this.#tell(me, 'fish', fish.emoji, `caught a ${fish.name}, ${fish.cm} cm!`);
       }
       case 'claw': {
-        const toys = this.#claws.get(me.id);
+        const toys = this.#toys(me.id);
         if (typeof msg.x !== 'number' || !toys) {
           const fresh = fillClaw();
-          this.#claws.set(me.id, fresh);
+          sql.exec('INSERT INTO claws (who, toys) VALUES (?, ?) ON CONFLICT (who) DO UPDATE SET toys = excluded.toys', me.id, JSON.stringify(fresh));
+          if (typeof msg.x === 'number') this.#send(ws, { t: 'note', text: 'Your turn was interrupted, so the machine was refilled.' });
           return this.#send(ws, { t: 'claw', toys: fresh });
         }
-        this.#claws.delete(me.id);
+        sql.exec('DELETE FROM claws WHERE who = ?', me.id);
         const won = grab(toys, int(msg.x, 0, 100, 0));
         this.#send(ws, { t: 'grabbed', e: won?.e ?? null });
         if (won) { this.#score(me, 'claw'); this.#tell(me, 'claw', won.e, `won a ${won.e} from the claw machine!`); }
@@ -307,6 +330,11 @@ export class Room extends DurableObject<Env> {
     return row ? RIDDLES[row.n] ?? null : null;
   }
 
+  #toys(who: string): Toy[] | null {
+    const row = this.ctx.storage.sql.exec<{ toys: string }>('SELECT toys FROM claws WHERE who = ?', who).toArray()[0];
+    return row ? (JSON.parse(row.toys) as Toy[]) : null;
+  }
+
   #closeRiddle(): void {
     this.ctx.storage.sql.exec('UPDATE riddle SET open = 0');
     this.#broadcast({ t: 'riddle', q: null });
@@ -333,10 +361,10 @@ export class Room extends DurableObject<Env> {
   #left(ws: WebSocket): void {
     const me = ws.deserializeAttachment() as Player | null;
     if (!me) return;
-    this.#casts.delete(me.id);
-    this.#claws.delete(me.id);
     // A reload opens the new socket before the old one finishes closing.
     if (this.ctx.getWebSockets(me.id).some((o) => o !== ws && o.readyState === WebSocket.OPEN)) return;
+    this.#casts.delete(me.id);
+    this.ctx.storage.sql.exec('DELETE FROM claws WHERE who = ?', me.id);
     this.#broadcast({ t: 'leave', id: me.id }, me.id);
   }
 

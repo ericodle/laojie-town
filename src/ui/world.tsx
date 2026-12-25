@@ -7,11 +7,11 @@ import type { PlaceDoc, PlaceInfo, Profile, SavedGesture } from '../lib/api.ts';
 import { remember, remembered } from '../lib/store.ts';
 import { BUILTIN_GESTURES, REST } from '../shared/gesture.ts';
 import { MAX_CHAT, type ChatLine, type Score } from '../shared/protocol.ts';
-import { Backdrop } from './backdrop.tsx';
 import { Problem, Sheet, Sprite, useTask } from './bits.tsx';
 import { Builder } from './builder.tsx';
+import { Help } from './home.tsx';
 import { ClawMachine, GameBoard, Hands } from './games.tsx';
-import { buildStreet, Places, Residents } from './places.tsx';
+import { Places, Residents } from './places.tsx';
 import { Studio } from './studio.tsx';
 import { Wardrobe } from './wardrobe.tsx';
 
@@ -51,7 +51,7 @@ function Chat({ lines, muted, me, host, ready, onSend, onDelete }: { lines: Chat
   );
 }
 
-export function World({ profile, onProfile }: { profile: Profile; onProfile: (p: Profile) => void }) {
+export function World({ profile, start: door, onProfile, onHome }: { profile: Profile; start: string; onProfile: (p: Profile) => void; onHome: () => void }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const game = useRef<Game | null>(null);
   const [places, setPlaces] = useState<PlaceInfo[] | null>(null);
@@ -102,12 +102,8 @@ export function World({ profile, onProfile }: { profile: Profile; onProfile: (p:
   }, [say]);
 
   const start = useCallback(async () => {
-    const all = await api.listPlaces();
-    setPlaces(all);
-    const last = remembered('laojie:place');
-    const first = all.find((p) => p.id === last) ?? all.find((p) => p.home) ?? all[0];
-    if (first) await go(first.id, null);
-  }, [go]);
+    await Promise.all([loadPlaces(), go(door, null)]);
+  }, [go, door]);
   useEffect(() => { void task.run(start); loadGestures().catch(() => say('Couldn’t load saved gestures.')); }, []);
 
   // One Game per visit. A new look or name re-enters so everyone else sees it.
@@ -154,17 +150,6 @@ export function World({ profile, onProfile }: { profile: Profile; onProfile: (p:
   const target = people.find((p) => p.id === picked);
   const close = () => setPanel(null);
 
-  if (places && !places.length && !editing) return (
-    <main class="front"><Backdrop /><div class="card">
-      <h1>{profile.host ? 'Your street is empty' : 'The street isn’t open yet'}</h1>
-      <p>{profile.host ? 'Start with a ready-made old street and teahouse. You can change every tile afterward.' : 'The host is still setting up. Check back soon.'}</p>
-      <Problem text={task.error} />
-      {profile.host ? <button class="primary" disabled={task.busy} onClick={() => task.run(async () => { await buildStreet(undefined, undefined, true); await start(); })}>Build the starter town</button>
-        : <button disabled={task.busy} onClick={() => task.run(async () => { onProfile(await api.myProfile(profile.id)); await start(); })}>Check again</button>}
-      <nav class="links"><button onClick={() => void api.signOut()}>Sign out</button></nav>
-    </div></main>
-  );
-
   return (
     <main class="world">
       <canvas ref={canvas} aria-label={here ? `${here.name}. Walk with the arrow keys or WASD.` : 'Loading'} />
@@ -177,8 +162,8 @@ export function World({ profile, onProfile }: { profile: Profile; onProfile: (p:
         </nav>
       </header>
       {status.s === 'retrying' && <p class="banner" role="status">Connection lost. Reconnecting…</p>}
-      {!here && task.error && <div class="banner"><Problem text={task.error} /><button onClick={() => task.run(start)}>Try again</button></div>}
-      {status.s === 'closed' && <div class="veil"><div class="card"><p>{status.reason}</p><div class="row"><button class="primary" onClick={() => { setStatus({ s: 'connecting' }); setRound(round + 1); }}>Come back in</button><button onClick={() => setPanel('places')}>Go somewhere else</button></div></div></div>}
+      {!here && !task.busy && toast === '' && <div class="banner"><Problem text={task.error || 'That place isn’t open right now.'} /><button onClick={() => task.run(start)}>Try again</button><button onClick={onHome}>Home screen</button></div>}
+      {status.s === 'closed' && <div class="veil"><div class="card"><p>{status.reason}</p><div class="row"><button class="primary" onClick={() => { setStatus({ s: 'connecting' }); setRound(round + 1); }}>Come back in</button><button onClick={onHome}>Home screen</button></div></div></div>}
 
       <footer class="dock">
         {tray && <div class="tray" role="group" aria-label="Gestures">
@@ -214,6 +199,7 @@ export function World({ profile, onProfile }: { profile: Profile; onProfile: (p:
       </Sheet>}
       {panel === 'menu' && <Sheet title="Menu" onClose={close}>
         <div class="menu">
+          <button onClick={onHome}>Home screen</button>
           <button onClick={() => setPanel('places')}>Streets</button>
           <button onClick={() => { setScores(null); game.current?.play({ t: 'scores' }); setPanel('games'); }}>Games and scores</button>
           <button onClick={() => setPanel('wardrobe')}>Your character</button>
@@ -222,8 +208,7 @@ export function World({ profile, onProfile }: { profile: Profile; onProfile: (p:
           {profile.host && <button onClick={() => setPanel('residents')}>Residents and invitations</button>}
           <button onClick={() => void api.signOut()}>Sign out</button>
         </div>
-        <p class="hint">Walk with WASD or the arrow keys, hold the mouse, or drag a thumb anywhere. Hold Ctrl or Shift, or push your thumb gently, to sneak. Press E or tap the red button to use what’s beside you. Press Enter to chat. Tap someone to see their card.</p>
-        <p class="hint">To install the town as an app, choose “Install” or “Add to Home Screen” in your browser’s menu.</p>
+        <Help />
       </Sheet>}
       {panel === 'places' && places && <Places places={places} here={here?.id ?? null} host={profile.host} reload={loadPlaces} onGo={(id) => void go(id, null)} onEdit={(d) => { close(); setEditing(d); }} onClose={close} />}
       {panel === 'games' && <GameBoard rows={scores} onClose={close} />}

@@ -198,3 +198,14 @@ a.button { display: inline-flex; align-items: center; font-weight: 600; min-heig
 .claw.down { height: 122px; }
 .claw span { position: absolute; bottom: -34px; left: 50%; transform: translateX(-50%); font-size: 2rem; line-height: 1; }
 .outcome { min-height: 1.5em; text-align: center; font-weight: 600; }
+
+/* Home screen */
+.home { width: min(480px, 100%); }
+.home > header { display: flex; align-items: center; gap: 10px; }
+.home > header .sprite { flex: none; margin: -14px 0 -8px -12px; }
+.home h1 { overflow-wrap: anywhere; }
+.home h1 .tag { color: #fff; vertical-align: middle; }
+.home .list li { grid-template-columns: minmax(0, 1fr) auto; align-items: center; padding: 8px 0; }
+.home .yours { background: var(--shade); padding: 12px 14px; display: grid; gap: 8px; }
+button.big { min-height: 56px; font-size: 1.15rem; }
+.front > .sheet { position: fixed; }
