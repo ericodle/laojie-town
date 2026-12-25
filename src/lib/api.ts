@@ -101,6 +101,9 @@ export async function everyone(): Promise<Profile[]> {
 export async function moderate(person: string, host: boolean, banned: boolean): Promise<void> {
   const { error } = await db.rpc('moderate', { person, host, banned });
   if (error) throw new Error(error.message);
+  // Rooms remember who people were when they walked in, so have every place look again.
+  const res = await fetch('/api/refresh', { method: 'POST', headers: { authorization: `Bearer ${await token()}`, 'content-type': 'application/json' }, body: JSON.stringify({ person }) });
+  if (!res.ok) throw new Error('Saved, but they may stay connected until they reload. Try again in a minute.');
 }
 
 type PlaceRow = { id: string; name: string; description: string; is_published: boolean; is_home: boolean; data?: unknown };

@@ -32,7 +32,7 @@ export function App() {
   }, [user, recovering, tries]);
 
   if (stage.at === 'boot') return <main class="front"><Backdrop /><p class="loading">Lighting the lanterns…</p></main>;
-  if (stage.at === 'setup') return <main class="front"><Backdrop /><div class="card"><h1>Almost open</h1><p>This town isn’t connected to a database yet. Follow “Put it online” in the README, set the two Supabase values in <code>town.config.ts</code>, and deploy again.</p></div></main>;
+  if (stage.at === 'setup') return <main class="front"><Backdrop /><div class="card"><h1>Almost open</h1><p>This town isn’t connected to a database yet. Follow “Put it online” in the README, fill in <code>.env.town</code>, and deploy again.</p></div></main>;
   if (stage.at === 'offline') return <main class="front"><Backdrop /><div class="card"><h1>Can’t reach the town</h1><p>{stage.why}. Check your connection, then try again.</p><button class="primary" onClick={() => { if (user) setTries(tries + 1); else location.reload(); }}>Try again</button><nav class="links">{user && <button onClick={() => void api.signOut()}>Sign out</button>}</nav></div></main>;
   if (stage.at === 'auth') return <Auth />;
   if (stage.at === 'reset') return <NewPassword onDone={() => setRecovering(false)} />;

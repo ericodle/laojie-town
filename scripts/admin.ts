@@ -8,12 +8,12 @@ const { admin, supabaseUrl } = here ? local : town;
 const stop = (why: string): never => { console.error(`\n${why}\n`); process.exit(1); };
 
 // Quotes and backslashes are refused outright, which also keeps the SQL below safe.
-if (!/^[^\s'"\\;@]+@[^\s'"\\;@]+\.[^\s'"\\;@]+$/.test(admin) || admin === 'you@example.com') stop('Set `admin` in town.config.ts to the email you will sign in with.');
+if (!/^[^\s'"\\;@]+@[^\s'"\\;@]+\.[^\s'"\\;@]+$/.test(admin) || admin === 'you@example.com') stop('Set TOWN_ADMIN in .env.town to the email you will sign in with.');
 
 if (!here) {
   let ref = '';
   try { ref = readFileSync(new URL('../supabase/.temp/project-ref', import.meta.url), 'utf8').trim(); } catch { stop('No Supabase project is linked yet. Run `supabase link` and `supabase db push` first.'); }
-  if (new URL(supabaseUrl).hostname.split('.')[0] !== ref) stop(`town.config.ts points at ${supabaseUrl}, but the linked Supabase project is ${ref}. Make them match first.`);
+  if (new URL(supabaseUrl).hostname.split('.')[0] !== ref) stop(`Your settings point at ${supabaseUrl}, but the linked Supabase project is ${ref}. Make them match first.`);
 }
 
 try {

@@ -7,7 +7,9 @@ export const PING = 'ping';
 export const PONG = 'pong';
 
 /** WebSocket close codes the client treats as final (no automatic reconnect). */
-export const CLOSE = { replaced: 4001, kicked: 4002, full: 4003, denied: 4004 } as const;
+export const CLOSE = { replaced: 4001, kicked: 4002, full: 4003, denied: 4004, flood: 4006 } as const;
+/** Closes a socket so the client comes straight back with fresh permissions. Not final. */
+export const REFRESH = 4005;
 
 /** Direction of travel: each axis is -1, 0 or 1. `f` is the facing index from FACINGS and `c` is 1 while crouching. */
 export type Motion = { x: number; y: number; dx: number; dy: number; f: number; c: number };
@@ -40,4 +42,4 @@ export type ServerMsg =
   | { t: 'slow' };
 
 /** What the Worker hands to the room after Supabase has vouched for the caller. */
-export type Admission = { id: string; name: string; host: boolean; look: Look; x: number; y: number };
+export type Admission = { id: string; name: string; host: boolean; admin: boolean; look: Look; x: number; y: number };

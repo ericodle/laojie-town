@@ -1,19 +1,20 @@
-declare const process: { env: Record<string, string | undefined> };
+declare const process: { env: Record<string, string | undefined>; loadEnvFile(path: string): void };
+
+// Your own values live in .env.town, which git ignores. Real environment variables win over it.
+try { process.loadEnvFile('.env.town'); } catch (e) { if ((e as { code?: string }).code !== 'ENOENT') throw e; }
 
 /**
- * Everything a self-hoster needs to edit. Both Supabase values are safe to
+ * Everything a self-hoster can change. Copy .env.town.example to .env.town for
+ * the values that belong to your town alone. Both Supabase values are safe to
  * publish: every browser receives them, and row-level security decides what
  * they can reach. Never put a Supabase secret or service-role key here.
  */
 export const town = {
   /** Cloudflare Worker name; also the first part of your workers.dev address. */
   worker: 'laojie-town',
-  supabaseUrl: 'https://YOUR-PROJECT.supabase.co',
-  supabasePublishableKey: 'YOUR-PUBLISHABLE-KEY',
-  /**
-   * The one person in charge: the email you sign in with. Applied by `npm run deploy`.
-   * If this repository is public, leave this line alone and set TOWN_ADMIN when you deploy instead.
-   */
+  supabaseUrl: process.env.TOWN_SUPABASE_URL ?? 'https://YOUR-PROJECT.supabase.co',
+  supabasePublishableKey: process.env.TOWN_SUPABASE_KEY ?? 'YOUR-PUBLISHABLE-KEY',
+  /** The one person in charge: the email you sign in with. Applied by `npm run deploy`. */
   admin: process.env.TOWN_ADMIN ?? 'you@example.com',
   /** Let people look around without making an account. Also enable anonymous sign-ins in Supabase. */
   guests: true,

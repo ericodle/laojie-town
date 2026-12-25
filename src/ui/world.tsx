@@ -197,7 +197,7 @@ export function World({ profile, onProfile }: { profile: Profile; onProfile: (p:
         <p class="hint">To install the town as an app, choose “Install” or “Add to Home Screen” in your browser’s menu.</p>
       </Sheet>}
       {panel === 'places' && places && <Places places={places} here={here?.id ?? null} host={profile.host} reload={loadPlaces} onGo={(id) => void go(id, null)} onEdit={(d) => { close(); setEditing(d); }} onClose={close} />}
-      {panel === 'residents' && <Residents me={profile.id} admin={profile.admin} onRemoved={(id) => game.current?.kick(id)} onClose={close} />}
+      {panel === 'residents' && <Residents me={profile.id} admin={profile.admin} onClose={close} />}
       {panel === 'wardrobe' && <Wardrobe profile={profile} onClose={close} onSaved={(name, look) => { close(); onProfile({ ...profile, name, look }); }} />}
       {panel === 'studio' && <Studio look={profile.look} saved={gestures} host={profile.host} reload={loadGestures} onClose={close} />}
       {editing && <Builder doc={editing} places={places ?? []} onClose={() => setEditing(null)} onSaved={(d) => {

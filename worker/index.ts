@@ -5,12 +5,16 @@ import { isHeld, isRide, parseSpot } from '../src/shared/interact.ts';
 import { cleanLook } from '../src/shared/look.ts';
 import { SIZE } from '../src/shared/place.ts';
 import { TILE } from '../src/shared/catalog.ts';
-import { CLOSE, HISTORY, MAX_CHAT, PING, PONG, type Admission, type ChatLine, type Player, type ServerMsg } from '../src/shared/protocol.ts';
+import { CLOSE, REFRESH, HISTORY, MAX_CHAT, PING, PONG, type Admission, type ChatLine, type Player, type ServerMsg } from '../src/shared/protocol.ts';
 
 const PROTOCOL = 'laojie';
+const ADMIN = 'admin';
 const MAX_POS = SIZE.max * TILE;
 const MAX_MESSAGE = 8192;
 const KEEP_CHAT = 200;
+const SECURE = { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' };
+/** Anything that isn't shaped like a token is turned away without troubling the database. */
+const JWT = /^[\w-]{10,2000}\.[\w-]{10,6000}\.[\w-]{10,2000}$/;
 
 export default {
   async fetch(request, env, ctx): Promise<Response> {
@@ -19,13 +23,36 @@ export default {
       const ready = !env.SUPABASE_URL.includes('YOUR-PROJECT');
       return Response.json(
         ready ? { url: env.SUPABASE_URL, key: env.SUPABASE_PUBLISHABLE_KEY, guests: env.ALLOW_GUESTS === 'true' } : { error: 'unconfigured' },
-        { status: ready ? 200 : 503, headers: { 'cache-control': 'no-store' } },
+        { status: ready ? 200 : 503, headers: SECURE },
       );
     }
-    if (url.pathname.startsWith('/ws/')) return enter(request, env, ctx, url);
-    return Response.json({ error: 'not found' }, { status: 404 });
+    const ws = url.pathname.startsWith('/ws/');
+    if (!ws && !(url.pathname === '/api/refresh' && request.method === 'POST')) return Response.json({ error: 'not found' }, { status: 404, headers: SECURE });
+    const { success } = await env.DOOR.limit({ key: `${ws ? 'enter' : 'refresh'}:${request.headers.get('cf-connecting-ip') ?? 'local'}` });
+    if (!success) return Response.json({ error: 'slow down' }, { status: 429, headers: SECURE });
+    return ws ? enter(request, env, ctx, url) : refresh(request, env, ctx);
   },
 } satisfies ExportedHandler<Env>;
+
+/** Calls Supabase as the player, so row-level security decides what comes back. */
+const ask = (env: Env, token: string, path: string, init: RequestInit = {}): Promise<Response> =>
+  fetch(`${env.SUPABASE_URL}/rest/v1/${path}`, { ...init, headers: { apikey: env.SUPABASE_PUBLISHABLE_KEY, authorization: `Bearer ${token}`, 'content-type': 'application/json' } });
+
+/** After a ban or a role change, makes every place drop what it remembers about someone. */
+async function refresh(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+  const token = request.headers.get('authorization')?.replace(/^Bearer /, '') ?? '';
+  const raw = Number(request.headers.get('content-length') ?? Infinity) <= 200 ? await request.json().catch(() => null) : null;
+  const person = uuid(dict(raw).person);
+  if (!person || !JWT.test(token)) return Response.json({ error: 'bad request' }, { status: 400, headers: SECURE });
+  const host = await ask(env, token, 'rpc/is_host', { method: 'POST', body: '{}' });
+  if (!host.ok || (await host.json()) !== true) return Response.json({ error: 'hosts only' }, { status: 403, headers: SECURE });
+  // What happens to them comes from the database, never from the request.
+  const [who, places] = await Promise.all([ask(env, token, `profiles?id=eq.${person}&select=is_banned`), ask(env, token, 'places?select=id')]);
+  if (!who.ok || !places.ok) return Response.json({ error: 'database unavailable' }, { status: 502, headers: SECURE });
+  const banned = dict(((await who.json()) as unknown[])[0]).is_banned !== false;
+  await Promise.all(((await places.json()) as { id: string }[]).map((p) => ctx.exports.Room.getByName(p.id).refresh(person, banned)));
+  return new Response(null, { status: 204, headers: SECURE });
+}
 
 /** Browsers hide HTTP errors on WebSocket upgrades, so refusals are sent as close codes instead. */
 function refuse(code: number, reason: string): Response {
@@ -40,17 +67,13 @@ async function enter(request: Request, env: Env, ctx: ExecutionContext, url: URL
   const place = uuid(url.pathname.slice(4));
   // The token travels as a subprotocol: browsers can't set headers here, and URLs end up in logs.
   const [protocol, token] = (request.headers.get('sec-websocket-protocol') ?? '').split(',').map((s) => s.trim());
-  if (!place || protocol !== PROTOCOL || !token) return Response.json({ error: 'bad request' }, { status: 400 });
+  if (!place || protocol !== PROTOCOL || !JWT.test(token ?? '')) return Response.json({ error: 'bad request' }, { status: 400 });
 
   // Supabase verifies the token's signature and applies row-level security, so this one
   // call both authenticates the caller and checks they may enter.
   let res: Response;
   try {
-    res = await fetch(`${env.SUPABASE_URL}/rest/v1/rpc/enter_place`, {
-      method: 'POST',
-      headers: { apikey: env.SUPABASE_PUBLISHABLE_KEY, authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-      body: JSON.stringify({ place }),
-    });
+    res = await ask(env, token, 'rpc/enter_place', { method: 'POST', body: JSON.stringify({ place }) });
   } catch (error) {
     console.error(JSON.stringify({ event: 'supabase_unreachable', error: String(error) }));
     return refuse(1013, 'Database unreachable');
@@ -61,7 +84,7 @@ async function enter(request: Request, env: Env, ctx: ExecutionContext, url: URL
   if (!id) return refuse(CLOSE.denied, 'Not allowed in');
 
   const admission: Admission = {
-    id, name: text(who.name, 20) || 'Traveler', host: who.host === true, look: cleanLook(who.look),
+    id, name: text(who.name, 20) || 'Traveler', host: who.host === true, admin: who.admin === true, look: cleanLook(who.look),
     x: int(Number(url.searchParams.get('x')), 0, MAX_POS, 0), y: int(Number(url.searchParams.get('y')), 0, MAX_POS, 0),
   };
   const headers = new Headers({ upgrade: 'websocket', 'x-admission': encodeURIComponent(JSON.stringify(admission)) });
@@ -69,6 +92,8 @@ async function enter(request: Request, env: Env, ctx: ExecutionContext, url: URL
 }
 
 type Bucket = { tokens: number; at: number };
+/** `burst` at once, refilled at `rate` per second. `any` counts every message, valid or not. */
+const LIMITS = { act: { burst: 30, rate: 15 }, chat: { burst: 5, rate: 0.7 }, any: { burst: 150, rate: 40 } } as const;
 
 /**
  * One instance per place. Clients announce changes in direction and everyone
@@ -76,7 +101,8 @@ type Bucket = { tokens: number; at: number };
  * hibernate (and stop using free-tier quota) whenever nobody is acting.
  */
 export class Room extends DurableObject<Env> {
-  #buckets = new WeakMap<WebSocket, Record<'act' | 'chat', Bucket>>();
+  /** By person, not by connection, so reconnecting doesn't earn a fresh allowance. */
+  #buckets = new Map<string, Record<keyof typeof LIMITS, Bucket>>();
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -91,23 +117,31 @@ export class Room extends DurableObject<Env> {
     for (const ws of this.ctx.getWebSockets(who.id)) ws.close(CLOSE.replaced, 'Opened somewhere else');
 
     const { 0: client, 1: server } = new WebSocketPair();
-    const player: Player = { ...who, dx: 0, dy: 0, f: 0, c: 0, gesture: null, spot: null };
-    this.ctx.acceptWebSocket(server, [who.id]);
+    const { admin, ...known } = who;
+    const player: Player = { ...known, dx: 0, dy: 0, f: 0, c: 0, gesture: null, spot: null };
+    this.ctx.acceptWebSocket(server, admin ? [who.id, ADMIN] : [who.id]);
     server.serializeAttachment(player);
     this.#send(server, { t: 'welcome', you: who.id, players: others, chat: this.#history() });
     this.#broadcast({ t: 'join', player }, who.id);
     return new Response(null, { status: 101, webSocket: client, headers: { 'sec-websocket-protocol': PROTOCOL } });
   }
 
+  /** Someone's standing changed: the banned are shown out, anyone else reconnects with their new role. */
+  refresh(id: string, banned: boolean): void {
+    for (const ws of this.ctx.getWebSockets(id)) ws.close(banned ? CLOSE.kicked : REFRESH, banned ? 'The host asked you to leave' : 'Your role changed');
+  }
+
   webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer): void {
     const me = ws.deserializeAttachment() as Player | null;
-    if (!me || typeof raw !== 'string' || raw.length > MAX_MESSAGE) return;
+    if (!me || ws.readyState !== WebSocket.OPEN) return;
+    if (!this.#allow(me.id, 'any')) return ws.close(CLOSE.flood, 'Too many messages');
+    if (typeof raw !== 'string' || raw.length > MAX_MESSAGE) return;
     let msg: Record<string, unknown>;
     try { msg = dict(JSON.parse(raw)); } catch { return; }
 
     switch (msg.t) {
       case 'move': {
-        if (!this.#allow(ws, 'act', 30, 15)) return;
+        if (!this.#allow(me.id, 'act')) return;
         const motion = {
           x: int(msg.x, 0, MAX_POS, me.x), y: int(msg.y, 0, MAX_POS, me.y),
           dx: int(msg.dx, -1, 1, 0), dy: int(msg.dy, -1, 1, 0), f: int(msg.f, 0, 3, me.f), c: int(msg.c, 0, 1, 0),
@@ -118,7 +152,7 @@ export class Room extends DurableObject<Env> {
         return;
       }
       case 'gesture': {
-        if (!this.#allow(ws, 'act', 30, 15)) return;
+        if (!this.#allow(me.id, 'act')) return;
         const gesture = cleanGesture(msg.gesture);
         if (!gesture) return;
         // Only loops are remembered, so people arriving later see who is sitting or dancing.
@@ -127,7 +161,7 @@ export class Room extends DurableObject<Env> {
         return;
       }
       case 'use': {
-        if (!this.#allow(ws, 'act', 30, 15)) return;
+        if (!this.#allow(me.id, 'act')) return;
         const spot = parseSpot(msg.spot);
         if (msg.spot !== null && !spot) return;
         const name = spot ? String(msg.spot) : null;
@@ -140,7 +174,7 @@ export class Room extends DurableObject<Env> {
       case 'chat': {
         const body = text(msg.text, MAX_CHAT);
         if (!body) return;
-        if (!this.#allow(ws, 'chat', 5, 0.7)) return this.#send(ws, { t: 'slow' });
+        if (!this.#allow(me.id, 'chat')) return this.#send(ws, { t: 'slow' });
         const at = Date.now();
         const { id } = this.ctx.storage.sql.exec<{ id: number }>('INSERT INTO chat (sender, name, body, at) VALUES (?, ?, ?, ?) RETURNING id', me.id, me.name, body, at).one();
         if (id % 50 === 0) this.ctx.storage.sql.exec('DELETE FROM chat WHERE id <= ?', id - KEEP_CHAT);
@@ -157,7 +191,7 @@ export class Room extends DurableObject<Env> {
       }
       case 'kick': {
         const id = uuid(msg.id);
-        if (me.host && id && id !== me.id) for (const other of this.ctx.getWebSockets(id)) other.close(CLOSE.kicked, 'The host asked you to leave');
+        if (me.host && id && id !== me.id) for (const other of this.ctx.getWebSockets(id)) if (!this.ctx.getTags(other).includes(ADMIN)) other.close(CLOSE.kicked, 'The host asked you to leave');
         return;
       }
       case 'updated':
@@ -198,12 +232,13 @@ export class Room extends DurableObject<Env> {
       .toArray().reverse().map((r) => ({ id: r.id, from: r.sender, name: r.name, text: r.body, at: r.at }));
   }
 
-  /** Token bucket: `burst` actions at once, refilled at `rate` per second. */
-  #allow(ws: WebSocket, kind: 'act' | 'chat', burst: number, rate: number): boolean {
+  #allow(id: string, kind: keyof typeof LIMITS): boolean {
     const now = Date.now();
-    let set = this.#buckets.get(ws);
-    if (!set) this.#buckets.set(ws, (set = { act: { tokens: 30, at: now }, chat: { tokens: 5, at: now } }));
-    const b = set[kind];
+    // Allowances are full again within ten seconds, so older ones are safe to forget.
+    if (this.#buckets.size > 200) for (const [k, s] of this.#buckets) if (now - s.any.at > 10000) this.#buckets.delete(k);
+    let set = this.#buckets.get(id);
+    if (!set) this.#buckets.set(id, (set = { act: { tokens: LIMITS.act.burst, at: now }, chat: { tokens: LIMITS.chat.burst, at: now }, any: { tokens: LIMITS.any.burst, at: now } }));
+    const b = set[kind], { burst, rate } = LIMITS[kind];
     b.tokens = Math.min(burst, b.tokens + ((now - b.at) / 1000) * rate);
     b.at = now;
     if (b.tokens < 1) return false;

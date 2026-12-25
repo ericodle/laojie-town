@@ -38,12 +38,12 @@ export function Places({ places, here, host, reload, onGo, onEdit, onClose }: { 
   );
 }
 
-export function Residents({ me, admin, onRemoved, onClose }: { me: string; admin: boolean; onRemoved: (id: string) => void; onClose: () => void }) {
+export function Residents({ me, admin, onClose }: { me: string; admin: boolean; onClose: () => void }) {
   const [people, setPeople] = useState<Profile[] | null>(null);
   const task = useTask();
   const load = async () => setPeople(await api.everyone());
   useEffect(() => { void task.run(load); }, []);
-  const set = (p: Profile, host: boolean, banned: boolean) => task.run(async () => { await api.moderate(p.id, host, banned); if (banned) onRemoved(p.id); await load(); });
+  const set = (p: Profile, host: boolean, banned: boolean) => task.run(async () => { await api.moderate(p.id, host, banned); await load(); });
   return (
     <Sheet title="Residents" onClose={onClose}>
       <Problem text={task.error} />

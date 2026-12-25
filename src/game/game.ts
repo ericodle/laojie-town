@@ -222,6 +222,8 @@ export class Game {
         // After a dropped connection the room has forgotten our seat, so ask for it back.
         if (this.#me.spot) this.#net.send({ t: 'use', spot: this.#me.spot }); else this.#sent.f = -1;
         this.#parked();
+        // Offer only what is still free, now that we know who is sitting where.
+        this.#look(true);
         this.#people();
         this.#on.chat(m.chat, true);
         return;
@@ -236,7 +238,7 @@ export class Game {
         if (a.spot && !isRide(a.spot)) { a.spot = null; a.prop = null; }
         return;
       }
-      case 'use': { const a = this.#others.get(m.id); if (a) this.#used(a, m.spot); return; }
+      case 'use': { const a = this.#others.get(m.id); if (a) { this.#used(a, m.spot); this.#look(true); } return; }
       case 'taken':
         if (this.#me.spot === m.spot) { this.#hold(this.#me, null); this.#look(true); this.#on.taken(); }
         return;

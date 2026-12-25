@@ -61,7 +61,11 @@ const watch = (page: Page, who: string) => {
 };
 
 try {
+  const head = async () => (await fetch(BASE)).headers;
   await until('server', async () => { try { return (await fetch(`${BASE}/api/config`)).ok; } catch { return false; } }, 30000);
+
+  const csp = (await head()).get('content-security-policy') ?? '';
+  assert.ok(csp.includes(`connect-src 'self' ${local.supabaseUrl};`), 'the page may only talk to its own database');
 
   sql(`select set_admin('MEI-${run}@example.com')`);
   step('the configured admin signs up, designs a character, and builds the starter town');
@@ -313,11 +317,36 @@ try {
   assert.ok((await helper.rest('town')).status >= 400, 'the admin email is not readable');
   assert.equal(sql('select count(*) from profiles where is_admin'), '1');
 
+  const helping = await helper.enter(street);
+  helping.send({ t: 'kick', id: mei });
+  await helping.wait('the room to answer', (x) => x.t === 'welcome');
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal(await host.getByRole('button', { name: /People here/ }).count(), 1, 'a host cannot ask the admin to leave');
+  const refresh = (token: string, person: string) => fetch(`${BASE}/api/refresh`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ person }) });
+  assert.equal((await refresh(ming.token, helper.id)).status, 403, 'players cannot disconnect people');
+  assert.equal((await refresh('nonsense', helper.id)).status, 400);
+  assert.equal((await ming.enter(street, 'nonsense')).got.length, 0, 'a malformed token gets nothing');
+  await host.getByRole('button', { name: 'Menu' }).click();
+  await host.getByRole('button', { name: 'Residents' }).click();
+  await host.locator('.list li', { hasText: 'Helper' }).first().getByRole('button', { name: 'Remove as host' }).click();
+  await until('a demoted host to lose their old connection', () => helping.closed() === 4005);
+  await host.getByRole('button', { name: 'Close Residents' }).click();
+
+  step('a flood of messages ends the connection');
+  const noisy = await (await bot('Noisy')).enter(street);
+  for (let i = 0; i < 400; i++) noisy.ws.send('junk');
+  await until('the flood to be cut off', () => noisy.closed() === 4006);
+
   step('bans remove people and keep them out');
+  // The same account in two places at once, as a script could do.
+  const inn = sql(`select id from places where not is_home and is_published limit 1`);
+  const elsewhere = await ming.enter(inn);
+  elsewhere.send({ t: 'move', x: 100, y: 100, dx: 0, dy: 0, f: 0 });
   await host.getByRole('button', { name: 'Menu' }).click();
   await host.getByRole('button', { name: 'Residents' }).click();
   await host.locator('.list li', { hasText: 'Ming' }).first().getByRole('button', { name: 'Ban', exact: true }).click();
   await until('the bot to be removed', () => m.closed() === 4002);
+  await until('the ban to reach the other place too', () => elsewhere.closed() === 4002);
   assert.equal((await ming.enter(street)).closed(), 4004);
   assert.deepEqual(await (await ming.rest('places?select=id')).json(), []);
   await shot(host, '16-residents');

@@ -6,6 +6,7 @@ const FINAL: Record<number, string> = {
   [CLOSE.replaced]: 'You opened the town in another window. This one is paused.',
   [CLOSE.kicked]: 'The host asked you to leave this place.',
   [CLOSE.full]: 'This place is full right now. Try again in a little while.',
+  [CLOSE.flood]: 'Too much happened at once, so you were disconnected. Reload to come back.',
   [CLOSE.denied]: 'You can’t enter this place.',
 };
 
@@ -86,6 +87,8 @@ export class Connection {
     const url = `${location.origin.replace(/^http/, 'ws')}/ws/${this.#place}?x=${Math.round(x)}&y=${Math.round(y)}`;
     const ws = new WebSocket(url, ['laojie', token]);
     this.#ws = ws;
+    // A room can't tell us it has closed our connection until it has heard from us once.
+    ws.onopen = () => ws.send(PING);
     ws.onmessage = (e: MessageEvent<string>) => {
       this.#heard = Date.now();
       if (e.data === PONG) return;

@@ -4,7 +4,7 @@ dist/
 .wrangler/
 .dev.vars*
 .env*
-!.env.example
+!.env*.example
 supabase/.temp/
 supabase/.branches/
 ignore/

@@ -48,7 +48,7 @@ To be the admin with your own email instead, change `admin` in the `local` secti
    - Set the Site URL to your town's address (you get it in step 4) and add it as a redirect URL.
    - Turn on anonymous sign-ins if you want guests, and consider a CAPTCHA if the address will be public.
    - Supabase's built-in email sender is only meant for testing. Either add your own SMTP server or turn off email confirmation.
-3. Fill in `town.config.ts`: your project URL, your **publishable** key (never the secret key), and `admin`, the email you will sign in with. In a public repository, leave `admin` as it is and set `TOWN_ADMIN=you@yours.com` when you deploy, so your address isn't published.
+3. Copy `.env.town.example` to `.env.town` and fill in your project URL, your **publishable** key (never the secret key), and the email you will sign in with as the admin. Git ignores this file, so nothing about your town ends up in a public repository. Other options, such as guests and the size limit, are in `town.config.ts`.
 4. Deploy. This also tells your database who the admin is:
    ```sh
    npx cf auth login
@@ -60,11 +60,18 @@ To be the admin with your own email instead, change `admin` in the `local` secti
 
 | Role | Can |
 | --- | --- |
-| Admin | Everything, including appointing and removing hosts. There is exactly one, set in `town.config.ts`, and nobody in the town can ban or demote them |
+| Admin | Everything, including appointing and removing hosts. There is exactly one, set by `TOWN_ADMIN`, and nobody in the town can ban or demote them |
 | Host | Build places, remove messages, and ban ordinary players |
 | Player | Walk, chat, dress up, and make gestures |
 
-To hand the town over, change `admin` and deploy again. The former admin becomes an ordinary player.
+To hand the town over, change `TOWN_ADMIN` and deploy again. The former admin becomes an ordinary player.
+
+### Security notes
+
+- Every rule is enforced by the database or the server, never only in the browser. Reading the source gives nobody extra access.
+- Anyone with the address can join while sign-ups or guests are on, and a banned person can come back with a new account. For a closed group, turn off anonymous sign-ins, and turn off new sign-ups in Supabase once your friends have accounts.
+- In Supabase, set the minimum password length to 8 or more.
+- `npm run db:start` opens a local database with well-known passwords to your whole network. Stop it with `supabase stop` on public Wi-Fi.
 
 To keep the town private, turn off new sign-ups and anonymous sign-ins in Supabase once everyone has an account.
 
