@@ -445,6 +445,7 @@ function drawHeld(px: Px, look: Look, hand: Pt, head: Pt, out: number): void {
       case 'tea-cup': p.rect(x - 2, y - 3, 5, 4, 0xffffff); p.rect(x - 1, y - 3, 3, 1, 0xb5803a); p.set(x - 1, y - 1, c); p.set(x + 1, y - 1, c); break;
       case 'shaved-ice': p.oval(x, y - 4, 4, 4, 0xf4f8ff, (_dx, dy) => dy <= 0); p.rect(x - 2, y - 7, 4, 2, c); p.rect(x - 4, y - 3, 9, 3, 0x58b7c9); break;
       case 'bowl': p.rect(x - 4, y - 4, 9, 2, 0xf3e6cf); p.rect(x - 4, y - 2, 9, 2, c); p.rect(x - 2, y, 5, 1, c); p.line(x + 1, y - 5, x + 5, y - 10, 1, 0x8a5a3b); break;
+      case 'fishing-rod': p.line(x - 2 * out, y + 3, x + 11 * out, y - 13, 1, 0x9a6a42); p.line(x + 12 * out, y - 13, x + 13 * out, y + 9, 1, 0xe9eef2); p.rect(x + 13 * out - 1, y + 9, 3, 2, 0xd94b41); p.rect(x + 13 * out - 1, y + 11, 3, 1, 0xffffff); break;
       case 'peanut-roll': p.rect(x - 2, y - 4, 6, 4, 0xf3dba8); p.set(x, y - 3, 0x8a5630); p.set(x + 2, y - 2, 0x8a5630); break;
       case 'sky-lantern': p.rect(x - 4, y - 11, 9, 9, c); p.rect(x - 3, y - 12, 7, 1, tint(c, 0.3)); p.rect(x - 2, y - 5, 5, 3, 0xffe08a); break;
     }

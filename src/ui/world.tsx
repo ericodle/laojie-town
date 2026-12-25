@@ -6,15 +6,16 @@ import * as api from '../lib/api.ts';
 import type { PlaceDoc, PlaceInfo, Profile, SavedGesture } from '../lib/api.ts';
 import { remember, remembered } from '../lib/store.ts';
 import { BUILTIN_GESTURES, REST } from '../shared/gesture.ts';
-import { MAX_CHAT, type ChatLine } from '../shared/protocol.ts';
+import { MAX_CHAT, type ChatLine, type Score } from '../shared/protocol.ts';
 import { Backdrop } from './backdrop.tsx';
 import { Problem, Sheet, Sprite, useTask } from './bits.tsx';
 import { Builder } from './builder.tsx';
+import { ClawMachine, GameBoard, Hands } from './games.tsx';
 import { buildStreet, Places, Residents } from './places.tsx';
 import { Studio } from './studio.tsx';
 import { Wardrobe } from './wardrobe.tsx';
 
-type Panel = 'places' | 'people' | 'wardrobe' | 'studio' | 'residents' | 'menu' | null;
+type Panel = 'places' | 'people' | 'wardrobe' | 'studio' | 'residents' | 'menu' | 'games' | 'claw' | null;
 
 function Chat({ lines, muted, me, host, ready, onSend, onDelete }: { lines: ChatLine[]; muted: Set<string>; me: string; host: boolean; ready: boolean; onSend: (t: string) => boolean; onDelete: (id: number) => void }) {
   const [text, setText] = useState('');
@@ -35,7 +36,7 @@ function Chat({ lines, muted, me, host, ready, onSend, onDelete }: { lines: Chat
       <ol ref={log} aria-live="polite" aria-label="Chat">
         {(open ? shown : shown.slice(-3)).map((l) => (
           <li key={l.id}><b class={l.from === me ? 'me' : ''}>{l.name}</b> {l.text}
-            {open && (l.from === me || host) && <button class="quiet" aria-label="Delete message" onClick={() => onDelete(l.id)}>✕</button>}
+            {open && l.id > 0 && (l.from === me || host) && <button class="quiet" aria-label="Delete message" onClick={() => onDelete(l.id)}>✕</button>}
           </li>
         ))}
         {open && !shown.length && <li class="hint">No one has said anything here yet.</li>}
@@ -67,12 +68,21 @@ export function World({ profile, onProfile }: { profile: Profile; onProfile: (p:
   const [toast, setToast] = useState('');
   const [offer, setOffer] = useState<string | null>(null);
   const [round, setRound] = useState(0);
+  const [riddle, setRiddle] = useState<string | null>(null);
+  const [duel, setDuel] = useState<{ from: string; name: string } | null>(null);
+  const [scores, setScores] = useState<Score[] | null>(null);
+  const [toys, setToys] = useState<{ x: number; e: string }[] | null>(null);
+  const [prize, setPrize] = useState<string | null | undefined>(undefined);
+  const events = useRef(0);
   const [muted] = useState(() => new Set<string>(JSON.parse(remembered('laojie:muted') ?? '[]') as string[]));
   const task = useTask();
   const going = useRef(false);
 
   const say = useCallback((t: string) => setToast(t), []);
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(''), 3500); return () => clearTimeout(t); }, [toast]);
+
+  useEffect(() => { if (!duel) return; const t = setTimeout(() => setDuel(null), 45000); return () => clearTimeout(t); }, [duel]);
+  const playClaw = useCallback(() => { setToys(null); setPrize(undefined); game.current?.play({ t: 'claw' }); }, []);
 
   const loadPlaces = useCallback(async () => { setPlaces(await api.listPlaces()); }, []);
   const loadGestures = useCallback(async () => { setGestures(await api.listGestures(profile.id)); }, [profile.id]);
@@ -114,11 +124,21 @@ export function World({ profile, onProfile }: { profile: Profile; onProfile: (p:
       pick: setPicked,
       offer: setOffer,
       taken: () => say('Someone got there first.'),
+      claw: () => { setPanel('claw'); playClaw(); },
+      game: (m) => {
+        if (m.t === 'game') setLines((old) => [...old, { id: --events.current, from: m.id, name: m.name, text: m.text, at: Date.now() }].slice(-150));
+        else if (m.t === 'riddle') setRiddle(m.q);
+        else if (m.t === 'duel') setDuel({ from: m.from, name: m.name });
+        else if (m.t === 'note') say(m.text);
+        else if (m.t === 'scores') setScores(m.rows);
+        else if (m.t === 'claw') setToys(m.toys);
+        else setTimeout(() => setPrize(m.e), 500);
+      },
       slow: () => say('Slow down a little. That message wasn’t sent.'),
       updated: () => void api.loadPlace(here.id).then((d) => { if (d && latest.current.here?.id === d.id) { g.replacePlace(d.place); if (!profile.host) say('The host just changed this place.'); } }, () => {}),
     });
     game.current = g;
-    return () => { g.dispose(); game.current = null; setOffer(null); };
+    return () => { g.dispose(); game.current = null; setOffer(null); setRiddle(null); setDuel(null); };
   }, [here?.id, profile.name, profile.look, profile.host, round]);
 
   useEffect(() => { if (game.current) { game.current.paused = Boolean(panel || editing || picked); game.current.asleep = Boolean(editing); } });
@@ -172,10 +192,18 @@ export function World({ profile, onProfile }: { profile: Profile; onProfile: (p:
         <Chat lines={lines} muted={muted} me={profile.id} host={profile.host} ready={status.s === 'open'} onSend={(t) => game.current?.chat(t) ?? false} onDelete={(id) => game.current?.unchat(id)} />
       </footer>
       {offer && status.s === 'open' && <button class="primary offer" onClick={(e) => { e.currentTarget.blur(); game.current?.use(); }}>{offer}<kbd>E</kbd></button>}
+      {riddle && status.s === 'open' && <p class="riddle" role="status"><b>Lantern riddle: answer in the chat</b>{riddle}</p>}
+      {duel && <div class="challenge" role="dialog" aria-label={`${duel.name} challenges you`}>
+        <b>{duel.name} challenges you to rock, paper, scissors!</b>
+        <Hands onPick={(hand) => { game.current?.play({ t: 'duel', to: duel.from, hand }); setDuel(null); }} />
+        <button class="quiet" onClick={() => { game.current?.play({ t: 'duel', to: duel.from, hand: -1 }); setDuel(null); }}>Not now</button>
+      </div>}
       {toast && <p class="toast" role="status">{toast}</p>}
 
       {target && <Sheet title={target.name} onClose={() => setPicked(null)}>
         <Sprite of={poseSprite(target.look, REST, 0)} scale={4} />
+        <p>Play rock, paper, scissors. Choose your hand:</p>
+        <Hands onPick={(hand) => { game.current?.play({ t: 'duel', to: target.id, hand }); setPicked(null); }} />
         <div class="row">
           <button onClick={() => mute(target.id)}>{muted.has(target.id) ? 'Unmute' : 'Mute'}</button>
           {profile.host && <button onClick={() => { game.current?.kick(target.id); setPicked(null); }}>Ask to leave</button>}
@@ -187,6 +215,7 @@ export function World({ profile, onProfile }: { profile: Profile; onProfile: (p:
       {panel === 'menu' && <Sheet title="Menu" onClose={close}>
         <div class="menu">
           <button onClick={() => setPanel('places')}>Streets</button>
+          <button onClick={() => { setScores(null); game.current?.play({ t: 'scores' }); setPanel('games'); }}>Games and scores</button>
           <button onClick={() => setPanel('wardrobe')}>Your character</button>
           <button onClick={() => setPanel('studio')}>Gesture studio</button>
           {profile.host && here && <button onClick={() => { close(); void api.loadPlace(here.id).then((d) => d && setEditing(d), (e) => say(api.problem(e))); }}>Edit this place</button>}
@@ -197,6 +226,8 @@ export function World({ profile, onProfile }: { profile: Profile; onProfile: (p:
         <p class="hint">To install the town as an app, choose “Install” or “Add to Home Screen” in your browser’s menu.</p>
       </Sheet>}
       {panel === 'places' && places && <Places places={places} here={here?.id ?? null} host={profile.host} reload={loadPlaces} onGo={(id) => void go(id, null)} onEdit={(d) => { close(); setEditing(d); }} onClose={close} />}
+      {panel === 'games' && <GameBoard rows={scores} onClose={close} />}
+      {panel === 'claw' && <ClawMachine toys={toys} prize={prize} onDrop={(x) => game.current?.play({ t: 'claw', x })} onAgain={playClaw} onClose={close} />}
       {panel === 'residents' && <Residents me={profile.id} onClose={close} />}
       {panel === 'wardrobe' && <Wardrobe profile={profile} onClose={close} onSaved={(name, look) => { close(); onProfile({ ...profile, name, look }); }} />}
       {panel === 'studio' && <Studio look={profile.look} saved={gestures} host={profile.host} reload={loadGestures} onClose={close} />}

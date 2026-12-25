@@ -1,9 +1,9 @@
 import { ridePose, seatPose, withUpper } from '../art/character.ts';
 import { mirrorPose, samplePose, type Gesture, type Pose } from '../shared/gesture.ts';
-import { actOf, animOf, findProp, isRide, lookAt, nearest, pace, parseSpot, seatAt } from '../shared/interact.ts';
+import { actOf, animOf, findProp, FISHING, isRide, waterside, lookAt, nearest, pace, parseSpot, seatAt } from '../shared/interact.ts';
 import type { Look } from '../shared/look.ts';
 import { arrival, buildMask, portalAt, walk, type Mask, type Place, type Portal, type Prop } from '../shared/place.ts';
-import type { ChatLine, Motion, Player, ServerMsg } from '../shared/protocol.ts';
+import type { ClientMsg, ChatLine, Motion, Player, ServerMsg } from '../shared/protocol.ts';
 import { propDef, TILE, type Act } from '../shared/catalog.ts';
 import { Input } from './input.ts';
 import { Connection, type Status } from './net.ts';
@@ -25,7 +25,9 @@ type Avatar = {
   /** The seat or ride they hold, and the scenery it belongs to. */
   spot: string | null; prop: Prop | null;
   /** The short action in progress, if the current animation came from scenery. */
-  act: { act: Act; prop: Prop } | null;
+  act: { act: Act; prop: Prop | null } | null;
+  /** A game result floating over their head. */
+  shout: { text: string; until: number } | null;
   bubble: { lines: string[]; until: number } | null;
 };
 
@@ -41,7 +43,13 @@ export type GameEvents = {
   /** What the use button would do right now, or null to hide it. */
   offer: (label: string | null) => void;
   taken: () => void;
+  /** A message about a game, for the interface to show. */
+  game: (m: GameMsg) => void;
+  /** They stepped up to the claw machine. */
+  claw: () => void;
 };
+
+export type GameMsg = Extract<ServerMsg, { t: 'game' | 'claw' | 'grabbed' | 'riddle' | 'duel' | 'note' | 'scores' }>;
 
 export type Self = { id: string; name: string; host: boolean; look: Look };
 
@@ -69,6 +77,8 @@ export class Game {
   #offer: { prop: Prop; spot: string } | null = null;
   #offered: string | null = null;
   #looked = 0;
+  /** Our own line in the water: when something bites, once the room has said. */
+  #line: { bite: number; told: boolean } | null = null;
 
   constructor(canvas: HTMLCanvasElement, placeId: string, place: Place, self: Self, from: string | null, token: () => Promise<string | null>, muted: Set<string>, on: GameEvents) {
     this.placeId = placeId;
@@ -99,6 +109,7 @@ export class Game {
   chat(text: string): boolean { return this.#net.send({ t: 'chat', text }); }
   unchat(id: number): void { this.#net.send({ t: 'unchat', id }); }
   kick(id: string): void { this.#net.send({ t: 'kick', id }); }
+  play(m: Extract<ClientMsg, { t: 'claw' | 'duel' | 'scores' }>): boolean { return this.#net.send(m); }
   announceUpdate(): void { this.#net.send({ t: 'updated' }); }
 
   /** Uses whatever is closest: the action behind the E key and the on-screen button. */
@@ -111,16 +122,51 @@ export class Game {
       this.#look(true);
       return;
     }
-    if (me.act || !this.#offer) return;
+    if (this.#line) return this.#reel();
+    if (me.act) return;
+    if (!this.#offer) return this.#cast();
+    const { prop, spot } = this.#offer;
+    const { game } = actOf(propDef(prop.k).use!, prop.v) ?? {};
     this.#flush(0, 0);
     // Shown at once; the room replies only if someone else got there first.
-    if (this.#net.send({ t: 'use', spot: this.#offer.spot })) this.#used(me, this.#offer.spot);
+    if (this.#net.send({ t: 'use', spot })) this.#used(me, spot);
+    if (game === 'claw') this.#on.claw(); else if (game) this.#net.send({ t: game });
     // Turning to face it is implied by the spot; announcing it as a move would stand us up again.
     this.#sent.f = me.f;
     this.#look(true);
   }
 
+  #cast(): void {
+    const f = waterside(this.#scene.place, this.#me.x, this.#me.y);
+    if (f < 0) return;
+    this.#flush(0, 0);
+    if (!this.#net.send({ t: 'fish', go: 'cast', f })) return;
+    this.#fishing(this.#me, f);
+    this.#sent.f = f;
+    this.#line = { bite: Infinity, told: false };
+    this.#look(true);
+  }
+
+  #reel(): void {
+    this.#net.send({ t: 'fish', go: 'reel', f: this.#me.f });
+    this.#stow(this.#me);
+    this.#look(true);
+  }
+
+  #fishing(a: Avatar, f: number): void {
+    a.f = f;
+    this.#play(a, animOf(FISHING, f));
+    a.act = { act: FISHING, prop: null };
+  }
+
+  /** Puts the rod away. */
+  #stow(a: Avatar): void {
+    if (a === this.#me) this.#line = null;
+    if (a.act?.act === FISHING) { a.act = null; a.gesture = null; }
+  }
+
   gesture(g: Gesture): void {
+    this.#line = null;
     this.#flush(0, 0);
     this.#play(this.#me, g);
     this.#net.send({ t: 'gesture', gesture: g });
@@ -185,17 +231,18 @@ export class Game {
     const held = parseSpot(me.spot);
     let label: string | null = null;
     this.#offer = null;
-    if (held && me.prop) label = held.use.kind === 'ride' ? 'Hop off' : (actOf(held.use, me.prop.v)?.label ?? 'Stand up');
+    if (this.#line) label = this.#line.told ? 'Reel it in!' : 'Reel in';
+    else if (held && me.prop) label = held.use.kind === 'ride' ? 'Hop off' : (actOf(held.use, me.prop.v)?.label ?? 'Stand up');
     else {
       const taken = new Set([...this.#others.values()].flatMap((a) => (a.spot ? [a.spot] : [])));
       this.#offer = nearest(this.#scene.place, me.x, me.y, taken);
-      if (this.#offer) { const u = propDef(this.#offer.prop.k).use!; label = u.kind === 'act' ? actOf(u, this.#offer.prop.v)!.label : u.label; }
+      if (this.#offer) { const u = propDef(this.#offer.prop.k).use!; label = u.kind === 'act' ? actOf(u, this.#offer.prop.v)!.label : u.label; } else if (waterside(this.#scene.place, me.x, me.y) >= 0) label = FISHING.label;
     }
     if (label !== this.#offered) { this.#offered = label; this.#on.offer(label); }
   }
 
   #avatar(p: Player | (Self & Motion & { gesture: Gesture | null; spot: string | null })): Avatar {
-    const a: Avatar = { id: p.id, name: p.name, host: p.host, look: p.look, x: p.x, y: p.y, dx: p.dx, dy: p.dy, f: p.f, c: p.c, ex: 0, ey: 0, heard: performance.now(), stride: 0, gesture: null, started: 0, mirrored: false, bubble: null, spot: null, prop: null, act: null };
+    const a: Avatar = { id: p.id, name: p.name, host: p.host, look: p.look, x: p.x, y: p.y, dx: p.dx, dy: p.dy, f: p.f, c: p.c, ex: 0, ey: 0, heard: performance.now(), stride: 0, gesture: null, started: 0, mirrored: false, bubble: null, spot: null, prop: null, act: null, shout: null };
     const s = parseSpot(p.spot);
     const prop = s && findProp(this.#scene.place, s);
     if (prop) { a.spot = p.spot; a.prop = prop; a.f = seatAt(prop, s!.seat)?.f ?? a.f; }
@@ -226,6 +273,8 @@ export class Game {
         this.#look(true);
         this.#people();
         this.#on.chat(m.chat, true);
+        this.#on.game({ t: 'riddle', q: m.riddle });
+        this.#stow(this.#me);
         return;
       case 'join': this.#others.set(m.player.id, this.#avatar(m.player)); this.#parked(); return this.#people();
       case 'leave': this.#others.delete(m.id); this.#parked(); return this.#people();
@@ -251,6 +300,16 @@ export class Game {
       case 'unchat': return this.#on.unchat(m.id);
       case 'updated': return this.#on.updated();
       case 'slow': return this.#on.slow();
+      case 'fishing': { const a = this.#others.get(m.id); if (a && !a.spot) this.#fishing(a, m.f); return; }
+      case 'bite': if (this.#line) this.#line.bite = performance.now() + m.ms; return;
+      case 'game': {
+        const a = m.id === this.#me.id ? this.#me : this.#others.get(m.id);
+        if (a && this.#muted.has(a.id)) return;
+        if (a) { if (m.game === 'fish') this.#stow(a); if (m.emote) a.shout = { text: m.emote, until: performance.now() + 3000 }; }
+        return this.#on.game(m);
+      }
+      case 'duel': if (!this.#muted.has(m.from)) this.#on.game(m); return;
+      default: return this.#on.game(m);
     }
   };
 
@@ -313,6 +372,7 @@ export class Game {
     if (dx || dy) {
       me.gesture = null;
       me.act = null;
+      this.#line = null;
       if (me.spot && !isRide(me.spot)) { me.spot = null; me.prop = null; }
       // Diagonals keep whichever facing they started with, which avoids flicker.
       if (!dx) me.f = dy < 0 ? 2 : 0;
@@ -337,6 +397,13 @@ export class Game {
       a.ey *= ease;
       this.#animate(a, dt, moving && (a.x !== x || a.y !== y));
     }
+    const line = this.#line;
+    if (line && !line.told && now >= line.bite) {
+      line.told = true;
+      me.shout = { text: '❗', until: now + 1800 };
+      navigator.vibrate?.(80);
+      this.#look(true);
+    } else if (line && now > line.bite + 3000) this.#reel();
     this.#look();
     if (!this.asleep) this.#draw(now);
   };
@@ -351,7 +418,7 @@ export class Game {
     const seat = s && a.prop ? seatAt(a.prop, s.seat) : null;
     if (seat) return { x: seat.x, y: seat.y, z: seat.y + 0.5, seated: true };
     const x = a.x + a.ex, y = a.y + a.ey;
-    if (!a.act?.act.there) return { x, y };
+    if (!a.act?.act.there || !a.act.prop) return { x, y };
     // Step beside a cat rather than standing on it. Only the drawing moves, never the real position.
     const o = a.act.prop, half = propDef(o.k).w / 2 + 9;
     const k = Math.min(1, (performance.now() - a.started) / 200);
@@ -402,7 +469,12 @@ export class Game {
       if (!a.c || a === me) this.#label(a.name, x, y + 13 * u, u, a.host ? '#ffd76a' : '#fff6e6');
       const top = y - (isRide(a.spot) ? 52 : 43) * v.scale;
       if (a.bubble && a.bubble.until > now) this.#bubble(a.bubble.lines, x, top, u);
-      else if ((a.act?.act.emote ?? a.gesture?.emote) && now - a.started < 2400) {
+      else if (a.shout && a.shout.until > now) {
+        g.font = `${26 * u}px ${FONT}`;
+        g.textAlign = 'center';
+        g.fillStyle = '#fff';
+        g.fillText(a.shout.text, x, top - 8 * u);
+      } else if ((a.act?.act.emote ?? a.gesture?.emote) && now - a.started < 2400) {
         const o = a.act?.act.there ? a.act.prop : null;
         const ex = o ? (o.x + propDef(o.k).w / 2 - v.x) * v.scale : x;
         const ey = o ? (o.y - propDef(o.k).h - v.y) * v.scale : top;

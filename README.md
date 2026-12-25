@@ -71,6 +71,18 @@ To hand the town over, change `TOWN_HOST` and deploy again. The former host beco
 
 A town can have up to five streets, opened from **☰ → Streets → New street**. Start from the Old Street, the Fishing Harbor, or an empty meadow. Each street has its own crowd and its own chat, and can have up to eight buildings with doors to step through. Deleting a street shows everyone out and erases its chat.
 
+### Games
+
+Every street comes with things to do. Rules and scores live under **☰ → Games and scores**.
+
+- **Dice for a sausage (十八啦)** at any grilled sausage stall
+- **Fishing** beside any water
+- **Lantern riddles** at any sign board, answered in the chat
+- **Claw machine**
+- **Rock, paper, scissors**: tap someone and choose your hand
+
+The server throws the dice, picks the catch, and keeps riddle answers and hidden hands to itself. Fishing and the claw machine are tests of timing, so a script could still play those two perfectly.
+
 ### Security notes
 
 - Every rule is enforced by the database or the server, never only in the browser. Reading the source gives nobody extra access.

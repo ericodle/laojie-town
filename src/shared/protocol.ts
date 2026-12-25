@@ -23,10 +23,24 @@ export type ClientMsg =
   | { t: 'use'; spot: string | null }
   | { t: 'unchat'; id: number }
   | { t: 'kick'; id: string }
-  | { t: 'updated' };
+  | { t: 'updated' }
+  | { t: 'dice' }
+  | { t: 'riddle' }
+  /** Cast a line facing `f`, or reel it in. */
+  | { t: 'fish'; go: 'cast' | 'reel'; f: number }
+  /** Without `x`, asks for a full machine; with it, drops the claw there (0 to 100). */
+  | { t: 'claw'; x?: number }
+  /** Challenges someone to rock-paper-scissors, or answers their challenge. A hand of -1 declines. */
+  | { t: 'duel'; to: string; hand: number }
+  | { t: 'scores' };
+
+export const GAMES = ['dice', 'fish', 'riddle', 'claw', 'duel'] as const;
+export type GameId = (typeof GAMES)[number];
+/** `best` is the length of the longest catch, for fishing. */
+export type Score = { game: GameId; name: string; wins: number; best: number };
 
 export type ServerMsg =
-  | { t: 'welcome'; you: string; players: Player[]; chat: ChatLine[] }
+  | { t: 'welcome'; you: string; players: Player[]; chat: ChatLine[]; riddle: string | null }
   | { t: 'join'; player: Player }
   | { t: 'leave'; id: string }
   | ({ t: 'move'; id: string } & Motion)
@@ -37,7 +51,18 @@ export type ServerMsg =
   | { t: 'chat'; line: ChatLine }
   | { t: 'unchat'; id: number }
   | { t: 'updated' }
-  | { t: 'slow' };
+  | { t: 'slow' }
+  /** Something happened in a game that the whole street should see. */
+  | { t: 'game'; game: GameId; id: string; name: string; emote: string; text: string }
+  | { t: 'fishing'; id: string; f: number }
+  /** For the person fishing: something will bite after this long. */
+  | { t: 'bite'; ms: number }
+  | { t: 'claw'; toys: { x: number; e: string }[] }
+  | { t: 'grabbed'; e: string | null }
+  | { t: 'riddle'; q: string | null }
+  | { t: 'duel'; from: string; name: string }
+  | { t: 'note'; text: string }
+  | { t: 'scores'; rows: Score[] };
 
 /** What the Worker hands to the room after Supabase has vouched for the caller. */
 export type Admission = { id: string; name: string; host: boolean; look: Look; x: number; y: number };

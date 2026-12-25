@@ -1,11 +1,12 @@
 import { DurableObject } from 'cloudflare:workers';
 import { dict, int, text, uuid } from '../src/shared/clean.ts';
+import { beats, biteAfter, fillClaw, grab, HANDS, HOOKED_MS, LAG_MS, landFish, RIDDLE_MS, RIDDLES, solves, throwDice, chance, type Toy } from './games.ts';
 import { cleanGesture } from '../src/shared/gesture.ts';
 import { isHeld, isRide, parseSpot } from '../src/shared/interact.ts';
 import { cleanLook } from '../src/shared/look.ts';
 import { SIZE } from '../src/shared/place.ts';
 import { TILE } from '../src/shared/catalog.ts';
-import { CLOSE, HISTORY, MAX_CHAT, PING, PONG, type Admission, type ChatLine, type Player, type ServerMsg } from '../src/shared/protocol.ts';
+import { CLOSE, HISTORY, MAX_CHAT, PING, PONG, GAMES, type Admission, type ChatLine, type GameId, type Score, type Player, type ServerMsg } from '../src/shared/protocol.ts';
 
 const PROTOCOL = 'laojie';
 const MAX_POS = SIZE.max * TILE;
@@ -96,7 +97,7 @@ async function enter(request: Request, env: Env, ctx: ExecutionContext, url: URL
 
 type Bucket = { tokens: number; at: number };
 /** `burst` at once, refilled at `rate` per second. `any` counts every message, valid or not. */
-const LIMITS = { act: { burst: 30, rate: 15 }, chat: { burst: 5, rate: 0.7 }, any: { burst: 150, rate: 40 } } as const;
+const LIMITS = { act: { burst: 30, rate: 15 }, chat: { burst: 5, rate: 0.7 }, game: { burst: 6, rate: 0.6 }, any: { burst: 150, rate: 40 } } as const;
 
 /**
  * One instance per place. Clients announce changes in direction and everyone
@@ -105,11 +106,17 @@ const LIMITS = { act: { burst: 30, rate: 15 }, chat: { burst: 5, rate: 0.7 }, an
  */
 export class Room extends DurableObject<Env> {
   /** By person, not by connection, so reconnecting doesn't earn a fresh allowance. */
+  /** Lines in the water and claws in play. Losing these to a restart only costs a turn. */
+  #casts = new Map<string, number>();
+  #claws = new Map<string, Toy[]>();
   #buckets = new Map<string, Record<keyof typeof LIMITS, Bucket>>();
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS chat (id INTEGER PRIMARY KEY AUTOINCREMENT, sender TEXT NOT NULL, name TEXT NOT NULL, body TEXT NOT NULL, at INTEGER NOT NULL)');
+    ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS scores (who TEXT NOT NULL, game TEXT NOT NULL, name TEXT NOT NULL, wins INTEGER NOT NULL, best INTEGER NOT NULL, PRIMARY KEY (who, game))');
+    ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS duels (a TEXT NOT NULL, b TEXT NOT NULL, hand INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (a, b))');
+    ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS riddle (one INTEGER PRIMARY KEY CHECK (one = 1), n INTEGER NOT NULL, open INTEGER NOT NULL)');
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair(PING, PONG));
   }
 
@@ -123,7 +130,7 @@ export class Room extends DurableObject<Env> {
     const player: Player = { ...who, dx: 0, dy: 0, f: 0, c: 0, gesture: null, spot: null };
     this.ctx.acceptWebSocket(server, [who.id]);
     server.serializeAttachment(player);
-    this.#send(server, { t: 'welcome', you: who.id, players: others, chat: this.#history() });
+    this.#send(server, { t: 'welcome', you: who.id, players: others, chat: this.#history(), riddle: this.#riddle()?.q ?? null });
     this.#broadcast({ t: 'join', player }, who.id);
     return new Response(null, { status: 101, webSocket: client, headers: { 'sec-websocket-protocol': PROTOCOL } });
   }
@@ -135,7 +142,7 @@ export class Room extends DurableObject<Env> {
   /** Closes the place to visitors, and forgets what was said there if it is gone for good. */
   shut(gone: boolean): void {
     for (const ws of this.ctx.getWebSockets()) if (gone || !(ws.deserializeAttachment() as Player | null)?.host) ws.close(CLOSE.shut, 'This place has closed');
-    if (gone) this.ctx.storage.sql.exec('DELETE FROM chat');
+    if (gone) for (const table of ['chat', 'scores', 'duels', 'riddle']) this.ctx.storage.sql.exec(`DELETE FROM ${table}`);
   }
 
   webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer): void {
@@ -186,6 +193,12 @@ export class Room extends DurableObject<Env> {
         const { id } = this.ctx.storage.sql.exec<{ id: number }>('INSERT INTO chat (sender, name, body, at) VALUES (?, ?, ?, ?) RETURNING id', me.id, me.name, body, at).one();
         if (id % 50 === 0) this.ctx.storage.sql.exec('DELETE FROM chat WHERE id <= ?', id - KEEP_CHAT);
         this.#broadcast({ t: 'chat', line: { id, from: me.id, name: me.name, text: body, at } });
+        const riddle = this.#riddle();
+        if (riddle && solves(body, riddle.a)) {
+          this.#closeRiddle();
+          this.#score(me, 'riddle');
+          this.#tell(me, 'riddle', '🏮', `solved the riddle! The answer was “${riddle.a[0]}”.`);
+        }
         return;
       }
       case 'unchat': {
@@ -203,7 +216,108 @@ export class Room extends DurableObject<Env> {
       }
       case 'updated':
         if (me.host) this.#broadcast({ t: 'updated' });
+        return;
+      case 'dice': case 'riddle': case 'fish': case 'claw': case 'duel': case 'scores':
+        if (this.#allow(me.id, 'game')) this.#game(ws, me, msg); else this.#send(ws, { t: 'note', text: 'One moment. Give the others a turn.' });
     }
+  }
+
+  #game(ws: WebSocket, me: Player, msg: Record<string, unknown>): void {
+    const sql = this.ctx.storage.sql, now = Date.now();
+    switch (msg.t) {
+      case 'dice': {
+        const mine = throwDice(), stall = throwDice();
+        const won = mine.points - stall.points;
+        if (won > 0) this.#score(me, 'dice');
+        return this.#tell(me, 'dice', won > 0 ? '🌭' : '🎲', `threw ${mine.dice.join('-')} for ${mine.call}. The stall threw ${stall.points}. ${won > 0 ? 'A free sausage!' : won ? 'The stall wins.' : 'A tie. Throw again!'}`);
+      }
+      case 'riddle': {
+        const old = this.#riddle();
+        if (old) return this.#send(ws, { t: 'note', text: 'There’s already a riddle up. Answer it in the chat!' });
+        const last = sql.exec<{ n: number }>('SELECT n FROM riddle').toArray()[0]?.n ?? -1;
+        const n = (last + 1 + Math.floor(chance() * (RIDDLES.length - 1))) % RIDDLES.length;
+        sql.exec('INSERT INTO riddle (one, n, open) VALUES (1, ?, 1) ON CONFLICT (one) DO UPDATE SET n = excluded.n, open = 1', n);
+        void this.ctx.storage.setAlarm(now + RIDDLE_MS);
+        this.#tell(me, 'riddle', '🏮', 'lit a lantern riddle. Answer in the chat!');
+        return this.#broadcast({ t: 'riddle', q: RIDDLES[n].q });
+      }
+      case 'fish': {
+        if (msg.go === 'cast') {
+          const ms = biteAfter();
+          this.#casts.set(me.id, now + ms);
+          this.#broadcast({ t: 'fishing', id: me.id, f: int(msg.f, 0, 3, me.f) }, me.id);
+          return this.#send(ws, { t: 'bite', ms });
+        }
+        const late = now - (this.#casts.get(me.id) ?? Infinity);
+        if (!this.#casts.delete(me.id)) return;
+        if (late < 0) return this.#tell(me, 'fish', '💦', 'reeled in too soon. Nothing but river weed.');
+        if (late > HOOKED_MS + LAG_MS) return this.#tell(me, 'fish', '💦', 'was too slow. It got away!');
+        const fish = landFish();
+        this.#score(me, 'fish', fish.cm);
+        return this.#tell(me, 'fish', fish.emoji, `caught a ${fish.name}, ${fish.cm} cm!`);
+      }
+      case 'claw': {
+        const toys = this.#claws.get(me.id);
+        if (typeof msg.x !== 'number' || !toys) {
+          const fresh = fillClaw();
+          this.#claws.set(me.id, fresh);
+          return this.#send(ws, { t: 'claw', toys: fresh });
+        }
+        this.#claws.delete(me.id);
+        const won = grab(toys, int(msg.x, 0, 100, 0));
+        this.#send(ws, { t: 'grabbed', e: won?.e ?? null });
+        if (won) { this.#score(me, 'claw'); this.#tell(me, 'claw', won.e, `won a ${won.e} from the claw machine!`); }
+        return;
+      }
+      case 'duel': {
+        const to = uuid(msg.to), hand = int(msg.hand, -1, 2, -1);
+        const rival = to && to !== me.id ? this.#players(me.id).find((p) => p.id === to) : undefined;
+        if (!rival) return this.#send(ws, { t: 'note', text: 'They’ve left the street.' });
+        sql.exec('DELETE FROM duels WHERE at < ?', now - 60000);
+        const theirs = sql.exec<{ hand: number }>('DELETE FROM duels WHERE a = ? AND b = ? RETURNING hand', rival.id, me.id).toArray()[0];
+        const notify = (m: ServerMsg) => { for (const other of this.ctx.getWebSockets(rival.id)) this.#send(other, m); };
+        if (hand < 0) { if (theirs) notify({ t: 'note', text: `${me.name} would rather not play right now.` }); return; }
+        if (!theirs) {
+          sql.exec('INSERT INTO duels (a, b, hand, at) VALUES (?, ?, ?, ?) ON CONFLICT (a, b) DO UPDATE SET hand = excluded.hand, at = excluded.at', me.id, rival.id, hand, now);
+          notify({ t: 'duel', from: me.id, name: me.name });
+          return this.#send(ws, { t: 'note', text: `Waiting for ${rival.name} to choose…` });
+        }
+        const result = beats(hand, theirs.hand);
+        const [winner, loser, a, b] = result >= 0 ? [me, rival, hand, theirs.hand] : [rival, me, theirs.hand, hand];
+        if (result) this.#score(winner, 'duel');
+        return this.#tell(winner, 'duel', HANDS[a], result ? `beat ${loser.name}, ${HANDS[a]} over ${HANDS[b]}!` : `and ${loser.name} both chose ${HANDS[a]}. A draw!`);
+      }
+      case 'scores': {
+        const rows = GAMES.flatMap((game) => sql.exec<Score>('SELECT game, name, wins, best FROM scores WHERE game = ? ORDER BY wins DESC, best DESC LIMIT 5', game).toArray());
+        return this.#send(ws, { t: 'scores', rows });
+      }
+    }
+  }
+
+  /** Time is up for the riddle. */
+  alarm(): void {
+    const riddle = this.#riddle();
+    if (!riddle) return;
+    this.#closeRiddle();
+    this.#broadcast({ t: 'game', game: 'riddle', id: '', name: '🏮', emote: '', text: `Nobody guessed it. The answer was “${riddle.a[0]}”.` });
+  }
+
+  #riddle(): (typeof RIDDLES)[number] | null {
+    const row = this.ctx.storage.sql.exec<{ n: number }>('SELECT n FROM riddle WHERE open = 1').toArray()[0];
+    return row ? RIDDLES[row.n] ?? null : null;
+  }
+
+  #closeRiddle(): void {
+    this.ctx.storage.sql.exec('UPDATE riddle SET open = 0');
+    this.#broadcast({ t: 'riddle', q: null });
+  }
+
+  #score(who: Player, game: GameId, best = 0): void {
+    this.ctx.storage.sql.exec('INSERT INTO scores (who, game, name, wins, best) VALUES (?, ?, ?, 1, ?) ON CONFLICT (who, game) DO UPDATE SET wins = wins + 1, best = max(best, excluded.best), name = excluded.name', who.id, game, who.name, best);
+  }
+
+  #tell(who: Player, game: GameId, emote: string, text: string): void {
+    this.#broadcast({ t: 'game', game, id: who.id, name: who.name, emote, text });
   }
 
   webSocketClose(ws: WebSocket, code: number, reason: string): void {
@@ -219,6 +333,8 @@ export class Room extends DurableObject<Env> {
   #left(ws: WebSocket): void {
     const me = ws.deserializeAttachment() as Player | null;
     if (!me) return;
+    this.#casts.delete(me.id);
+    this.#claws.delete(me.id);
     // A reload opens the new socket before the old one finishes closing.
     if (this.ctx.getWebSockets(me.id).some((o) => o !== ws && o.readyState === WebSocket.OPEN)) return;
     this.#broadcast({ t: 'leave', id: me.id }, me.id);
@@ -244,7 +360,7 @@ export class Room extends DurableObject<Env> {
     // Allowances are full again within ten seconds, so older ones are safe to forget.
     if (this.#buckets.size > 200) for (const [k, s] of this.#buckets) if (now - s.any.at > 10000) this.#buckets.delete(k);
     let set = this.#buckets.get(id);
-    if (!set) this.#buckets.set(id, (set = { act: { tokens: LIMITS.act.burst, at: now }, chat: { tokens: LIMITS.chat.burst, at: now }, any: { tokens: LIMITS.any.burst, at: now } }));
+    if (!set) this.#buckets.set(id, (set = { act: { tokens: LIMITS.act.burst, at: now }, chat: { tokens: LIMITS.chat.burst, at: now }, game: { tokens: LIMITS.game.burst, at: now }, any: { tokens: LIMITS.any.burst, at: now } }));
     const b = set[kind], { burst, rate } = LIMITS[kind];
     b.tokens = Math.min(burst, b.tokens + ((now - b.at) / 1000) * rate);
     b.at = now;

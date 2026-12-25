@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { chromium, devices, type BrowserContext, type Page } from 'playwright';
 import { local, town } from '../town.config.ts';
+import { RIDDLES } from '../worker/games.ts';
 
 const PORT = 4199;
 const BASE = `http://localhost:${PORT}`;
@@ -372,10 +373,92 @@ try {
   await until('the invitation to be withdrawn', () => sql(`select count(*) from invites where email = 'late-${run}@example.com'`) === '0');
   await host.getByRole('button', { name: 'Close Residents' }).click();
 
+  step('games: dice, riddles, claw, fishing, and rock-paper-scissors');
+  const extra = JSON.parse(sql(`select json_agg(p) from places, jsonb_array_elements(data->'props') p where is_home and (p->>'k' in ('claw','board') or (p->>'k' = 'stall' and p->>'v' = '1'))`)) as typeof spots;
+  const beside = async (k: string, dx: number, dy: number) => { const o = extra.find((p) => p.k === k)!; await stand(o.x + dx, o.y + dy); };
+  const saw = (from: number, text: RegExp) => (x: Msg) => x.t === 'game' && m.got.indexOf(x) >= from && text.test(x.text);
+  let seen = m.got.length;
+  await beside('stall', 24, 10);
+  await use.filter({ hasText: 'Throw dice' }).click();
+  await m.wait('the dice', saw(seen, /^threw \d-\d-\d-\d for .* The stall threw/));
+  await host.getByRole('list', { name: 'Chat' }).getByText('The stall threw').first().waitFor();
+  await host.waitForTimeout(300);
+  await shot(host, '25-dice');
+
+  await beside('board', 16, 8);
+  await use.filter({ hasText: 'Light a lantern riddle' }).click();
+  await m.wait('the riddle', (x) => x.t === 'riddle' && x.q);
+  await host.locator('.riddle').waitFor();
+  await shot(host, '26-riddle');
+  const { q } = m.got.filter((x) => x.t === 'riddle' && x.q).pop()!;
+  const answer = RIDDLES.find((r) => r.q === q)!.a[0];
+  m.send({ t: 'chat', text: `hmm, is it a ${answer}?` });
+  await m.wait('the answer', saw(seen, /^solved the riddle/));
+  await host.locator('.riddle').waitFor({ state: 'detached' });
+
+  await beside('claw', 12, 8);
+  await use.filter({ hasText: 'Play the claw machine' }).click();
+  await host.locator('.toy').first().waitFor();
+  await host.waitForTimeout(500);
+  await shot(host, '27-claw');
+  await host.getByRole('button', { name: 'Drop the claw' }).click();
+  await host.getByText(/You won a|It slipped away/).waitFor();
+  await host.getByRole('button', { name: 'Close Claw machine' }).click();
+  m.send({ t: 'claw' });
+  await m.wait('a full machine', (x) => x.t === 'claw' && x.toys.length === 5);
+  m.send({ t: 'claw', x: m.got.filter((x) => x.t === 'claw').pop()!.toys[2].x });
+  await m.wait('a sure grab', (x) => x.t === 'grabbed' && x.e);
+  m.send({ t: 'claw', x: 50 });
+  await m.wait('no second drop on the same machine', (x) => x.t === 'claw' && m.got.filter((y) => y.t === 'claw').length === 2);
+
+  await stand(24 * 16, 33 * 16 + 8);
+  await use.filter({ hasText: 'Go fishing' }).click();
+  await m.wait('the cast', (x) => x.t === 'fishing');
+  await host.waitForTimeout(400);
+  await shot(host, '28-fishing');
+  m.send({ t: 'duel', to: mei, hand: 0 });
+  await host.getByRole('dialog', { name: 'Ming challenges you' }).getByRole('button', { name: 'Paper' }).click();
+  await m.wait('a duel while fishing', saw(seen, /^beat Ming, ✋ over ✊/));
+  await use.filter({ hasText: /^Reel/ }).waitFor();
+  seen = m.got.length;
+  await use.filter({ hasText: 'Reel it in!' }).click({ timeout: 9000 });
+  await m.wait('the catch', saw(seen, /^caught a .* cm!/));
+  await new Promise((r) => setTimeout(r, 4000));
+  seen = m.got.length;
+  m.send({ t: 'fish', go: 'cast', f: 0 });
+  m.send({ t: 'fish', go: 'reel' });
+  m.send({ t: 'fish', go: 'reel' });
+  await m.wait('reeling in early', saw(seen, /too soon/));
+
+  await host.getByRole('button', { name: /People here/ }).click();
+  await host.locator('.list li', { hasText: 'Ming' }).getByRole('button', { name: 'View' }).click();
+  await shot(host, '29-card');
+  await host.getByRole('button', { name: 'Rock' }).click();
+  await m.wait('the challenge', (x) => x.t === 'duel' && x.from === mei);
+  assert.equal(JSON.stringify(m.got.filter((x) => x.t === 'duel').pop()).includes('hand'), false, 'the hand stays secret');
+  seen = m.got.length;
+  m.send({ t: 'duel', to: mei, hand: 1 });
+  await m.wait('the result', saw(seen, /^beat Mei, ✋ over ✊/));
+  m.send({ t: 'duel', to: mei, hand: 2 });
+  await host.getByRole('dialog', { name: 'Ming challenges you' }).waitFor();
+  await host.waitForTimeout(300);
+  await shot(host, '30-challenge');
+  await host.getByRole('dialog', { name: 'Ming challenges you' }).getByRole('button', { name: 'Rock' }).click();
+  await m.wait('the rematch', saw(seen, /^beat Ming, ✊ over ✌️/));
+
+  await host.getByRole('button', { name: 'Menu' }).click();
+  await host.getByRole('button', { name: 'Games and scores' }).click();
+  await host.locator('.games ol').first().waitFor();
+  assert.match(await host.locator('.games').innerText(), /Ming\s*1 solved/);
+  await host.waitForTimeout(300);
+  await shot(host, '31-scores');
+  await host.getByRole('button', { name: 'Close Games' }).click();
+
   step('each street is its own chat room, and there are at most five');
   const menu = async (item: string) => { await host.getByRole('button', { name: 'Menu' }).click(); await host.getByRole('button', { name: item }).click(); };
   await menu('Streets');
   await host.getByRole('button', { name: 'New street' }).click();
+  await host.waitForTimeout(300);
   await shot(host, '22-new-street');
   await host.getByLabel('Name').fill('Pier 39½');
   await host.getByRole('button', { name: 'Open this street' }).click();
@@ -401,6 +484,7 @@ try {
   await host.locator('.where', { hasText: 'Old Street' }).waitFor();
   await menu('Streets');
   await until('the full list', () => host.getByRole('button', { name: 'New street' }).isDisabled());
+  await host.waitForTimeout(300);
   await shot(host, '24-streets');
   await host.locator('.list li', { hasText: 'Pier 39½' }).getByRole('button', { name: 'Delete' }).click();
   await until('people to be shown out', () => away.closed() === 4005);

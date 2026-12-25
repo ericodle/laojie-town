@@ -14,7 +14,7 @@ export const TOP = ['tee', 'long-sleeve', 'tank', 'hoodie', 'button-up', 'tang-j
 export const PATTERN = ['plain', 'stripes', 'checks', 'dots', 'two-tone', 'emblem'] as const;
 export const BOTTOM = ['pants', 'shorts', 'skirt', 'long-skirt', 'wide-pants', 'dress'] as const;
 export const SHOES = ['sneakers', 'slippers', 'boots', 'cloth-shoes', 'barefoot'] as const;
-export const HELD = ['none', 'bubble-tea', 'sausage', 'tanghulu', 'lantern', 'fan', 'umbrella', 'camera', 'balloon', 'sky-lantern', 'tea-cup', 'shaved-ice', 'bowl', 'peanut-roll'] as const;
+export const HELD = ['none', 'bubble-tea', 'sausage', 'tanghulu', 'lantern', 'fan', 'umbrella', 'camera', 'balloon', 'sky-lantern', 'tea-cup', 'shaved-ice', 'bowl', 'peanut-roll', 'fishing-rod'] as const;
 export const BACK = ['none', 'backpack', 'tote', 'school-bag', 'cape', 'guitar'] as const;
 export const NECK = ['none', 'scarf', 'necklace', 'bow-tie', 'apron', 'lei'] as const;
 

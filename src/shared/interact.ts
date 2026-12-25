@@ -1,4 +1,4 @@
-import { CELL, propDef, PROPS, type Act, type AnimId, type PropKind, type Use } from './catalog.ts';
+import { CELL, propDef, PROPS, TILE, TILES, type Act, type AnimId, type PropKind, type Use } from './catalog.ts';
 import { key, type Gesture } from './gesture.ts';
 import type { Place, Prop } from './place.ts';
 
@@ -72,6 +72,7 @@ export function lookAt(act: Act, o: Prop, x: number, y: number): number {
 }
 
 const anim = (...frames: Gesture['frames']): Gesture => ({ name: '', emote: '', loop: false, frames });
+const loop = (...frames: Gesture['frames']): Gesture => ({ name: '', emote: '', loop: true, frames });
 type Both = { front: Gesture; side: Gesture };
 const same = (g: Gesture): Both => ({ front: g, side: g });
 
@@ -99,7 +100,16 @@ const ANIMS: Record<AnimId, Both> = {
   drum: same(anim(...[0, 1, 2, 3, 4].flatMap(() => [key(130, { la: 150, ra: 70, mouth: 1 }), key(130, { la: 70, ra: 150, mouth: 2 })]), key(400, { la: 160, ra: 160, eyes: 2, mouth: 2 }))),
   mail: same(anim(key(260, { ra: 60 }), key(300, { ra: 96 }), key(300, { ra: 84, rf: 10 }), key(700, { la: 60, lf: -100, ra: 20, eyes: 2, mouth: 1 }))),
   browse: same(anim(key(500, { ra: 100, tilt: 6 }), key(500, { ra: 130, tilt: -6 }), key(700, { la: 44, lf: -100, ra: 44, rf: -100, tilt: 8 }), key(500, { ra: 100, eyes: 2, mouth: 1 }))),
+  fish: { front: loop(key(900, { ra: 62, rf: 12 }), key(900, { ra: 66, rf: 12, y: 1 })), side: loop(key(900, { ra: 62, rf: 14, la: 40, lf: 40 }), key(900, { ra: 66, rf: 14, la: 44, lf: 40, y: 1 })) },
   cheer: same(anim(key(160, { y: 2 }), key(260, { y: -8, la: 160, ra: 150, eyes: 2, mouth: 2 }), key(160, { y: 1, ra: 140, eyes: 2, mouth: 2 }), key(260, { y: -8, la: 160, ra: 150, eyes: 2, mouth: 2 }), key(900, { ra: 120, eyes: 2, mouth: 1 }))),
 };
 
 export const animOf = (act: Act, facing: number): Gesture => ANIMS[act.anim][facing % 2 ? 'side' : 'front'];
+
+export const FISHING: Act = { label: 'Go fishing', anim: 'fish', turn: 'toward', item: 'fishing-rod' };
+
+/** The direction of the nearest water someone could cast into, or -1. */
+export function waterside(p: Place, x: number, y: number): number {
+  const wet = (px: number, py: number) => { const i = Math.floor(px / TILE), j = Math.floor(py / TILE); return i >= 0 && j >= 0 && i < p.w && j < p.h && TILES[p.ground[j * p.w + i]].id === 'water'; };
+  return [wet(x, y + 14), wet(x + 18, y), wet(x, y - 16), wet(x - 18, y)].indexOf(true);
+}
