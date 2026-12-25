@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'preact/hooks';
-import { oldStreet, teahouseInterior } from '../game/templates.ts';
+import { starterTown } from '../game/templates.ts';
 import * as api from '../lib/api.ts';
 import type { PlaceDoc, PlaceInfo, Profile } from '../lib/api.ts';
 import { tileIndex } from '../shared/catalog.ts';
@@ -8,10 +8,7 @@ import { Problem, Sheet, useTask } from './bits.tsx';
 
 export async function buildStarterTown(): Promise<void> {
   const street = api.newId(), tea = api.newId();
-  await api.createPlaces([
-    { id: street, name: 'Old Street', description: 'Brick shophouses, a night market, and a temple by the river.', published: true, home: false, place: oldStreet(tea) },
-    { id: tea, name: 'Grandma’s Teahouse', description: 'Oolong, tatami, and a sleepy cat.', published: true, home: false, place: teahouseInterior(street) },
-  ]);
+  await api.createPlaces(starterTown(street, tea).map((p) => ({ ...p, published: true, home: false })));
   await api.makeHome(street);
 }
 
@@ -41,7 +38,7 @@ export function Places({ places, here, host, reload, onGo, onEdit, onClose }: { 
   );
 }
 
-export function Residents({ me, onRemoved, onClose }: { me: string; onRemoved: (id: string) => void; onClose: () => void }) {
+export function Residents({ me, admin, onRemoved, onClose }: { me: string; admin: boolean; onRemoved: (id: string) => void; onClose: () => void }) {
   const [people, setPeople] = useState<Profile[] | null>(null);
   const task = useTask();
   const load = async () => setPeople(await api.everyone());
@@ -50,13 +47,13 @@ export function Residents({ me, onRemoved, onClose }: { me: string; onRemoved: (
   return (
     <Sheet title="Residents" onClose={onClose}>
       <Problem text={task.error} />
-      <p class="hint">Hosts can build places and manage people. Banned accounts can’t enter town.</p>
+      <p class="hint">{admin ? 'Hosts help you build places and keep the peace. Only you can appoint them.' : 'Only the admin can appoint hosts.'} Banned accounts can’t enter town.</p>
       <ul class="list">
         {people?.map((p) => (
           <li key={p.id}>
-            <div><b>{p.name}</b>{p.host && <span class="tag">Host</span>}{p.banned && <span class="tag">Banned</span>}</div>
-            {p.id !== me && <span class="row">
-              {!p.banned && <button disabled={task.busy} onClick={() => { if (p.host || confirm(`Make ${p.name} a host? They will be able to edit and delete places.`)) void set(p, !p.host, false); }}>{p.host ? 'Remove as host' : 'Make host'}</button>}
+            <div><b>{p.name}</b>{p.host && <span class="tag">{p.admin ? 'Admin' : 'Host'}</span>}{p.banned && <span class="tag">Banned</span>}</div>
+            {p.id !== me && !p.admin && (admin || !p.host) && <span class="row">
+              {admin && !p.banned && <button disabled={task.busy} onClick={() => { if (p.host || confirm(`Make ${p.name} a host? They will be able to edit and delete places.`)) void set(p, !p.host, false); }}>{p.host ? 'Remove as host' : 'Make host'}</button>}
               <button disabled={task.busy} onClick={() => { if (p.banned || confirm(`Ban ${p.name} from town?`)) void set(p, false, !p.banned); }}>{p.banned ? 'Unban' : 'Ban'}</button>
             </span>}
           </li>

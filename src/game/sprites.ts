@@ -1,6 +1,6 @@
 import { CHAR_H, CHAR_W, renderCharacter, walkPose } from '../art/character.ts';
 import { Px } from '../art/px.ts';
-import { renderProp } from '../art/props.ts';
+import { renderProp, renderRider } from '../art/props.ts';
 import type { PropKind } from '../shared/catalog.ts';
 import { POSE_KEYS, type Pose } from '../shared/gesture.ts';
 import type { Look } from '../shared/look.ts';
@@ -52,11 +52,29 @@ export function poseSprite(look: Look, pose: Pose, facing: number): HTMLCanvasEl
   return frames.get(`${lookKey(look)}|${facing}|${POSE_KEYS.map((k) => pose[k]).join()}`, () => toCanvas(renderCharacter(look, pose, facing)));
 }
 
-export function walkSprite(look: Look, facing: number, moving: boolean, phase: number): HTMLCanvasElement {
-  return frames.get(`${lookKey(look)}|${facing}|${moving ? phase : 'idle'}`, () => {
-    const { pose, lift } = walkPose(look, facing, moving, phase);
+export function walkSprite(look: Look, facing: number, moving: boolean, phase: number, crouch = false): HTMLCanvasElement {
+  return frames.get(`${lookKey(look)}|${facing}|${moving ? phase : 'idle'}${crouch ? 'c' : ''}`, () => {
+    const { pose, lift } = walkPose(look, facing, moving, phase, crouch);
     return toCanvas(renderCharacter(look, pose, facing, lift));
   });
+}
+
+export function seatSprite(look: Look, pose: Pose, facing: number, lift: [number, number]): HTMLCanvasElement {
+  return frames.get(`${lookKey(look)}|sit${lift[0]}|${facing}|${POSE_KEYS.map((k) => pose[k]).join()}`, () => toCanvas(renderCharacter(look, pose, facing, lift)));
+}
+
+export function rideSprite(look: Look, kind: 'scooter' | 'bicycle', color: string, pose: Pose, facing: number): HTMLCanvasElement {
+  return frames.get(`${lookKey(look)}|${kind}${color}|${facing}|${POSE_KEYS.map((k) => pose[k]).join()}`, () => toCanvas(renderRider(kind, color, look, pose, facing)));
+}
+
+const holding = new WeakMap<Look, Map<string, Look>>();
+/** The same outfit with something else in hand. Reuses objects so sprites stay cached. */
+export function withItem(look: Look, item: Look['held']): Look {
+  let m = holding.get(look);
+  if (!m) holding.set(look, (m = new Map()));
+  let l = m.get(item);
+  if (!l) m.set(item, (l = { ...look, held: item }));
+  return l;
 }
 
 const glows = new Map<string, HTMLCanvasElement>();

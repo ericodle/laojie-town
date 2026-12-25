@@ -442,6 +442,10 @@ function drawHeld(px: Px, look: Look, hand: Pt, head: Pt, out: number): void {
       }
       case 'camera': p.rect(x - 3, y - 3, 7, 5, 0x4d4857); p.oval(x, y - 1, 1.6, 1.6, 0x8fd9ff); p.rect(x + 1, y - 4, 2, 1, c); break;
       case 'balloon': p.line(x, y, x + 2 * out, y - 13, 1, 0xfffaf0); p.oval(x + 2 * out, y - 18, 4.4, 5, c); p.set(x + 2 * out - 2, y - 20, tint(c, 0.7)); break;
+      case 'tea-cup': p.rect(x - 2, y - 3, 5, 4, 0xffffff); p.rect(x - 1, y - 3, 3, 1, 0xb5803a); p.set(x - 1, y - 1, c); p.set(x + 1, y - 1, c); break;
+      case 'shaved-ice': p.oval(x, y - 4, 4, 4, 0xf4f8ff, (_dx, dy) => dy <= 0); p.rect(x - 2, y - 7, 4, 2, c); p.rect(x - 4, y - 3, 9, 3, 0x58b7c9); break;
+      case 'bowl': p.rect(x - 4, y - 4, 9, 2, 0xf3e6cf); p.rect(x - 4, y - 2, 9, 2, c); p.rect(x - 2, y, 5, 1, c); p.line(x + 1, y - 5, x + 5, y - 10, 1, 0x8a5a3b); break;
+      case 'peanut-roll': p.rect(x - 2, y - 4, 6, 4, 0xf3dba8); p.set(x, y - 3, 0x8a5630); p.set(x + 2, y - 2, 0x8a5630); break;
       case 'sky-lantern': p.rect(x - 4, y - 11, 9, 9, c); p.rect(x - 3, y - 12, 7, 1, tint(c, 0.3)); p.rect(x - 2, y - 5, 5, 3, 0xffe08a); break;
     }
   });
@@ -488,7 +492,7 @@ export function renderCharacter(look: Look, pose: Pose, facing: number, lift: re
 }
 
 /** Idle and walking poses. `phase` runs 0-3 through a stride. */
-export function walkPose(look: Look, facing: number, moving: boolean, phase: number): { pose: Pose; lift: [number, number] } {
+export function walkPose(look: Look, facing: number, moving: boolean, phase: number, crouch = false): { pose: Pose; lift: [number, number] } {
   const side = facing === 1 || facing === 3;
   const pose: Pose = { ...REST };
   let lift: [number, number] = [0, 0];
@@ -504,8 +508,41 @@ export function walkPose(look: Look, facing: number, moving: boolean, phase: num
     }
     if (s === 0) pose.y = -1;
   }
-  if (look.held !== 'none') { pose.ra = side ? 34 : 22; pose.rf = side ? 60 : 54; }
+  if (crouch) {
+    // Bent knees and a low, forward sneak; the hands come up as if to say "shh".
+    const s = moving ? (phase === 0 ? 1 : phase === 2 ? -1 : 0) : 0;
+    if (side) Object.assign(pose, { y: 3, lean: 26, tilt: -12, ll: 46 + 16 * s, lk: -78, rl: 30 - 16 * s, rk: -72, la: 44 - 10 * s, lf: 62, ra: 36 + 10 * s, rf: 62 });
+    else {
+      Object.assign(pose, { y: 4, ll: 20, lk: -26, rl: 20, rk: -26, la: 40, lf: -96, ra: 40, rf: -96 });
+      lift = [4 + Math.max(0, s) * 2, 4 + Math.max(0, -s) * 2];
+    }
+  }
+  if (look.held !== 'none' && !crouch) { pose.ra = side ? 34 : 22; pose.rf = side ? 60 : 54; }
   return { pose, lift };
+}
+
+/** Joints a gesture still controls while the legs are busy sitting or riding. */
+export function withUpper(base: Pose, over: Pose | null): Pose {
+  return over ? { ...base, la: over.la, lf: over.lf, ra: over.ra, rf: over.rf, tilt: over.tilt, eyes: over.eyes, mouth: over.mouth } : base;
+}
+
+/** Seated with the hips `h` pixels off the ground, whatever the length of the legs. */
+export function seatPose(look: Look, facing: number, h: number): { pose: Pose; lift: [number, number] } {
+  const { leg } = body(look);
+  const y = leg + 1 - h;
+  if (facing % 2) return { pose: { ...REST, y, ll: 88, lk: -84, rl: 80, rk: -76, la: 34, lf: 24, ra: 28, rf: 24 }, lift: [0, 0] };
+  // Head-on, thighs point at the camera, so the legs simply look shorter.
+  const lift = Math.max(2, leg - h + 4);
+  return { pose: { ...REST, y, ll: 12, lk: -10, rl: 12, rk: -10, la: 20, lf: -34, ra: 20, rf: -34 }, lift: [lift, lift] };
+}
+
+export function ridePose(look: Look, facing: number, bicycle: boolean, phase: number): Pose {
+  const y = body(look).leg + 1 - (bicycle ? 18 : 15);
+  if (facing % 2) {
+    const kick = bicycle ? [0, 16, 0, -16][phase] : 0;
+    return { ...REST, y, x: bicycle ? -5 : -6, lean: 8, la: 64, lf: 14, ra: 58, rf: 14, ll: 62 + kick, lk: -52, rl: 54 - kick, rk: -46 };
+  }
+  return { ...REST, y, la: 34, lf: -14, ra: 34, rf: -14, ll: 26, lk: -20, rl: 26, rk: -20 };
 }
 
 /** Draggable points for the gesture editor, in frame pixels, for a pose as it appears on screen. */

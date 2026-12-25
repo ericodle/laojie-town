@@ -10,13 +10,15 @@
     "dev": "vite dev",
     "build": "npm run icons && vite build && npm run check",
     "preview": "vite preview",
-    "deploy": "npm run build && cf deploy --prebuilt",
+    "deploy": "npm run build && npm run admin && cf deploy --prebuilt",
     "check": "tsc -p tsconfig.json && tsc -p worker/tsconfig.json",
     "icons": "node scripts/icons.ts",
     "test": "vitest run",
     "test:e2e": "node e2e/run.ts",
     "db:start": "supabase start",
-    "db:reset": "supabase db reset"
+    "db:reset": "supabase db reset",
+    "db:seed": "node scripts/seed.ts",
+    "admin": "node scripts/admin.ts"
   },
   "dependencies": {
     "@supabase/auth-js": "^2.121.0",

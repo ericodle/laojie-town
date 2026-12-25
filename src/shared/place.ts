@@ -107,7 +107,8 @@ export function resizePlace(p: Place, w: number, h: number): Place {
 /** Blocked cells (1 = solid) on the half-tile grid. */
 export type Mask = { w: number; h: number; bits: Uint8Array };
 
-export function buildMask(p: Place): Mask {
+/** `away` lists scenery that is currently out being ridden. */
+export function buildMask(p: Place, away?: ReadonlySet<Prop>): Mask {
   const per = TILE / CELL;
   const w = p.w * per;
   const h = p.h * per;
@@ -117,6 +118,7 @@ export function buildMask(p: Place): Mask {
   };
   for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) if (TILES[p.ground[y * p.w + x]].solid) each(x, y, 1);
   for (const o of p.props) {
+    if (away?.has(o)) continue;
     const def = propDef(o.k);
     const base = Math.round(o.y / CELL);
     const cells = Math.ceil(def.w / CELL);
@@ -149,10 +151,10 @@ export function blocked(m: Mask, x: number, y: number): boolean {
 export const SPEED = 78;
 
 /** Advances a walker, sliding along whichever axis is still free. Short steps prevent tunneling. */
-export function walk(m: Mask, pos: { x: number; y: number }, dx: number, dy: number, seconds: number): void {
+export function walk(m: Mask, pos: { x: number; y: number }, dx: number, dy: number, seconds: number, pace = 1): void {
   const len = Math.hypot(dx, dy);
   if (!len) return;
-  let left = SPEED * seconds;
+  let left = SPEED * seconds * pace;
   while (left > 0) {
     const step = Math.min(2, left);
     left -= step;

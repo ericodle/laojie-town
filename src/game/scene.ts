@@ -11,7 +11,8 @@ const FONT = '"PingFang TC", "Noto Sans TC", "Microsoft JhengHei", system-ui, sa
 
 /** Top-left corner in world pixels, plus how many device pixels each world pixel covers. */
 export type View = { x: number; y: number; scale: number; w: number; h: number };
-export type Actor = { x: number; y: number; sprite: HTMLCanvasElement };
+/** `z` overrides depth order, for people sitting on scenery. */
+export type Actor = { x: number; y: number; z?: number; seated?: boolean; sprite: HTMLCanvasElement };
 
 /** 0 is full daylight, 1 deep night. The shared clock follows Taiwan (UTC+8, no daylight saving). */
 export function darkness(light: Light, now = Date.now()): number {
@@ -62,7 +63,7 @@ export class Scene {
     return c;
   }
 
-  draw(g: CanvasRenderingContext2D, view: View, actors: Actor[], time: number, dark: number): void {
+  draw(g: CanvasRenderingContext2D, view: View, actors: Actor[], time: number, dark: number, away?: ReadonlySet<Prop>): void {
     const { place } = this;
     const right = view.x + view.w / view.scale, bottom = view.y + view.h / view.scale;
     g.setTransform(1, 0, 0, 1, 0, 0);
@@ -79,19 +80,20 @@ export class Scene {
 
     this.#sorted ??= place.props.slice().sort((a, b) => a.y - b.y);
     const seen = this.#sorted.filter((o) => {
+      if (away?.has(o)) return false;
       const d = propDef(o.k);
       return o.x < right && o.x + d.w > view.x && o.y > view.y && o.y - d.h < bottom;
     });
     for (const o of seen) if (propDef(o.k).layer === 'flat') this.#prop(g, o);
     for (const p of place.portals) this.#portal(g, p, time);
     g.fillStyle = 'rgba(42,26,51,.24)';
-    for (const a of actors) { g.fillRect(Math.round(a.x) - 6, Math.round(a.y) - 1, 13, 3); g.fillRect(Math.round(a.x) - 4, Math.round(a.y) - 2, 9, 5); }
+    for (const a of actors) if (!a.seated) { g.fillRect(Math.round(a.x) - 6, Math.round(a.y) - 1, 13, 3); g.fillRect(Math.round(a.x) - 4, Math.round(a.y) - 2, 9, 5); }
 
-    const queue = actors.slice().sort((a, b) => a.y - b.y);
+    const queue = actors.slice().sort((a, b) => (a.z ?? a.y) - (b.z ?? b.y));
     let i = 0;
     for (const o of seen) {
       if (propDef(o.k).layer) continue;
-      while (i < queue.length && queue[i].y < o.y) this.#actor(g, queue[i++]);
+      while (i < queue.length && (queue[i].z ?? queue[i].y) < o.y) this.#actor(g, queue[i++]);
       this.#prop(g, o);
       const steam = propDef(o.k).steam;
       if (steam) this.#steam(g, o, steam, time);

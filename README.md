@@ -5,6 +5,7 @@ A small pixel-art town to wander with friends and family, modeled on Taiwan's ol
 - **Places:** hosts build streets, shops, and rooms in the browser and join them with portals. Edits appear live for whoever is there.
 - **Characters:** layered hair, faces, clothes, hats, bags, and things to hold, in any color, plus shirt art you draw yourself.
 - **Gestures:** pose a figure by dragging its joints, string poses into an animation, and share it with the town.
+- **Things to do:** ride scooters and bicycles, sit at a table, sip tea, pet the cats, play the claw machine, beat the drum, or sneak around on tiptoe.
 - **Chat:** speech bubbles and history per place, with delete, mute, kick, and ban.
 - **App:** installs from the browser on desktop, Android, and iPhone. Built for browsers from about 2021 on (Chrome 96, Safari 15, Firefox 95).
 
@@ -12,7 +13,7 @@ There are no image files to download: all the art is drawn by code in `src/art`.
 
 ## Run it on your computer
 
-You need Node 22.18 or later, Docker, `psql`, and the [Supabase CLI](https://supabase.com/docs/guides/cli).
+You need Node 22.18 or later, Docker, `psql` (for the test scripts), and the [Supabase CLI](https://supabase.com/docs/guides/cli).
 
 ```sh
 npm install
@@ -20,13 +21,20 @@ npm run db:start
 npm run dev
 ```
 
-Open the address it prints, create an account, then make yourself the host:
+In a second terminal, add test accounts and the starter town:
 
 ```sh
-psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -c "select make_host('you@example.com')"
+npm run db:seed
 ```
 
-Choose **Check again** in the app, then **Build the starter town**.
+Open the address `npm run dev` printed and sign in. Both passwords are `laojie-local`, and both accounts exist only on your computer.
+
+| Account | Role |
+| --- | --- |
+| `host@example.com` | Admin: builds places, manages people, appoints hosts |
+| `player@example.com` | Ordinary player |
+
+To be the admin with your own email instead, change `admin` in the `local` section of `town.config.ts` and run the command again.
 
 ## Put it online
 
@@ -40,16 +48,23 @@ Choose **Check again** in the app, then **Build the starter town**.
    - Set the Site URL to your town's address (you get it in step 4) and add it as a redirect URL.
    - Turn on anonymous sign-ins if you want guests, and consider a CAPTCHA if the address will be public.
    - Supabase's built-in email sender is only meant for testing. Either add your own SMTP server or turn off email confirmation.
-3. Put your project URL and **publishable** key in `town.config.ts`. Never use the secret key there.
-4. Deploy:
+3. Fill in `town.config.ts`: your project URL, your **publishable** key (never the secret key), and `admin`, the email you will sign in with. In a public repository, leave `admin` as it is and set `TOWN_ADMIN=you@yours.com` when you deploy, so your address isn't published.
+4. Deploy. This also tells your database who the admin is:
    ```sh
    npx cf auth login
    npm run deploy
    ```
-5. Sign up in your town, then run this in the Supabase SQL editor:
-   ```sql
-   select make_host('you@example.com');
-   ```
+5. Sign up in your town with the admin email **before you share the address**, then choose **Build the starter town**. If email confirmation is off, the first person to sign up with that address becomes the admin, so don't leave a gap.
+
+### Who is in charge
+
+| Role | Can |
+| --- | --- |
+| Admin | Everything, including appointing and removing hosts. There is exactly one, set in `town.config.ts`, and nobody in the town can ban or demote them |
+| Host | Build places, remove messages, and ban ordinary players |
+| Player | Walk, chat, dress up, and make gestures |
+
+To hand the town over, change `admin` and deploy again. The former admin becomes an ordinary player.
 
 To keep the town private, turn off new sign-ups and anonymous sign-ins in Supabase once everyone has an account.
 
@@ -85,7 +100,7 @@ browser ── accounts, places, looks, gestures ──► Supabase (row-level s
 | `worker` | The Worker and the Room |
 | `supabase` | Schema and access rules |
 
-To add scenery, add an entry to `src/shared/catalog.ts` and a drawing to `src/art/props.ts`. Ground tiles are stored by position, so only add new ones at the end of the list.
+To add scenery, add an entry to `src/shared/catalog.ts` and a drawing to `src/art/props.ts`. Its `use` field says what people can do with it. Ground tiles are stored by position, so only add new ones at the end of the list.
 
 ## Tests
 

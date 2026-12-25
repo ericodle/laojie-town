@@ -19,20 +19,25 @@ export class Input {
   stick: Stick | null = null;
   enabled = true;
   #keys = new Set<string>();
+  #sneak = { Control: false, Shift: false };
+  #reload = false;
   #pointer: { id: number; x: number; y: number; at: number; mouse: boolean; moved: boolean } | null = null;
   #mouse: [number, number] = [0, 0];
   readonly #el: HTMLElement;
   readonly #anchor: () => { x: number; y: number };
   readonly #tap: (x: number, y: number) => void;
+  readonly #use: () => void;
 
-  /** `anchor` is where the player is on screen; `tap` receives quick presses. */
-  constructor(el: HTMLElement, anchor: () => { x: number; y: number }, tap: (x: number, y: number) => void) {
+  /** `anchor` is where the player is on screen; `tap` receives quick presses; `use` is the E key. */
+  constructor(el: HTMLElement, anchor: () => { x: number; y: number }, tap: (x: number, y: number) => void, use: () => void) {
     this.#el = el;
     this.#anchor = anchor;
     this.#tap = tap;
+    this.#use = use;
     window.addEventListener('keydown', this.#down);
     window.addEventListener('keyup', this.#up);
     window.addEventListener('blur', this.#clear);
+    window.addEventListener('beforeunload', this.#leaving);
     el.addEventListener('pointerdown', this.#press);
     el.addEventListener('pointermove', this.#move);
     el.addEventListener('pointerup', this.#release);
@@ -43,6 +48,7 @@ export class Input {
     window.removeEventListener('keydown', this.#down);
     window.removeEventListener('keyup', this.#up);
     window.removeEventListener('blur', this.#clear);
+    window.removeEventListener('beforeunload', this.#leaving);
     this.#el.removeEventListener('pointerdown', this.#press);
     this.#el.removeEventListener('pointermove', this.#move);
     this.#el.removeEventListener('pointerup', this.#release);
@@ -63,13 +69,26 @@ export class Input {
     return Math.hypot(dx, dy) > 12 ? eight(dx, dy) : [0, 0];
   }
 
+  /** Held Ctrl or Shift, or a gentle push on the touch stick. */
+  crouching(): boolean {
+    if (!this.enabled) return false;
+    const push = this.stick ? Math.hypot(this.stick.dx, this.stick.dy) : 0;
+    return this.#sneak.Control || this.#sneak.Shift || (push > 10 && push < 26);
+  }
+
+  /** Browsers won't let a page block Ctrl+W, so sneaking north could close the town. Ask first. */
+  #leaving = (e: BeforeUnloadEvent): void => { if (this.#sneak.Control && !this.#reload) e.preventDefault(); };
+
   #down = (e: KeyboardEvent): void => {
-    if (!KEYS[e.code] || e.ctrlKey || e.metaKey || e.altKey || typing(e.target) || !this.enabled) return;
+    if (e.key === 'Control' || e.key === 'Shift') { if (!typing(e.target)) this.#sneak[e.key] = true; return; }
+    this.#reload = e.code === 'KeyR';
+    if (e.code === 'KeyE' && !e.repeat && !e.metaKey && !e.altKey && !typing(e.target) && this.enabled) { e.preventDefault(); this.#use(); return; }
+    if (!KEYS[e.code] || e.metaKey || e.altKey || typing(e.target) || !this.enabled) return;
     e.preventDefault();
     this.#keys.add(e.code);
   };
-  #up = (e: KeyboardEvent): void => { this.#keys.delete(e.code); };
-  #clear = (): void => { this.#keys.clear(); this.#pointer = null; this.stick = null; };
+  #up = (e: KeyboardEvent): void => { if (e.key === 'Control' || e.key === 'Shift') this.#sneak[e.key] = false; this.#keys.delete(e.code); };
+  #clear = (): void => { this.#sneak = { Control: false, Shift: false }; this.#keys.clear(); this.#pointer = null; this.stick = null; };
 
   #press = (e: PointerEvent): void => {
     if (this.#pointer || e.button !== 0) return;

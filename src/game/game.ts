@@ -1,24 +1,31 @@
-import { mirrorPose, samplePose, type Gesture } from '../shared/gesture.ts';
+import { ridePose, seatPose, withUpper } from '../art/character.ts';
+import { mirrorPose, samplePose, type Gesture, type Pose } from '../shared/gesture.ts';
+import { actOf, animOf, findProp, isRide, lookAt, nearest, pace, parseSpot, seatAt } from '../shared/interact.ts';
 import type { Look } from '../shared/look.ts';
-import { arrival, buildMask, portalAt, walk, type Mask, type Place, type Portal } from '../shared/place.ts';
+import { arrival, buildMask, portalAt, walk, type Mask, type Place, type Portal, type Prop } from '../shared/place.ts';
 import type { ChatLine, Motion, Player, ServerMsg } from '../shared/protocol.ts';
-import { TILE } from '../shared/catalog.ts';
+import { propDef, TILE, type Act } from '../shared/catalog.ts';
 import { Input } from './input.ts';
 import { Connection, type Status } from './net.ts';
 import { darkness, FONT, Scene, type Actor, type View } from './scene.ts';
-import { poseSprite, walkSprite } from './sprites.ts';
+import { poseSprite, rideSprite, seatSprite, walkSprite, withItem } from './sprites.ts';
 
 /** Gestures animate in steps, like hand-drawn sprites; it also keeps the frame cache small. */
 const STEP = 66;
 const BUBBLE_MS = 6500;
+const SNEAK = 0.45;
 
 type Avatar = {
   id: string; name: string; host: boolean; look: Look;
-  x: number; y: number; dx: number; dy: number; f: number;
+  x: number; y: number; dx: number; dy: number; f: number; c: number;
   /** Gap between where they are drawn and where they are, eased away over time. */
   ex: number; ey: number;
   heard: number; stride: number;
   gesture: Gesture | null; started: number; mirrored: boolean;
+  /** The seat or ride they hold, and the scenery it belongs to. */
+  spot: string | null; prop: Prop | null;
+  /** The short action in progress, if the current animation came from scenery. */
+  act: { act: Act; prop: Prop } | null;
   bubble: { lines: string[]; until: number } | null;
 };
 
@@ -31,6 +38,9 @@ export type GameEvents = {
   pick: (id: string) => void;
   updated: () => void;
   slow: () => void;
+  /** What the use button would do right now, or null to hide it. */
+  offer: (label: string | null) => void;
+  taken: () => void;
 };
 
 export type Self = { id: string; name: string; host: boolean; look: Look };
@@ -50,10 +60,15 @@ export class Game {
   #on: GameEvents;
   #raf = 0;
   #last = 0;
-  #sent: Motion & { at: number } = { x: 0, y: 0, dx: 0, dy: 0, f: 0, at: 0 };
+  #sent: Motion & { at: number } = { x: 0, y: 0, dx: 0, dy: 0, f: 0, c: 0, at: 0 };
   #inPortal: Portal | null = null;
   #view: View = { x: 0, y: 0, scale: 3, w: 1, h: 1 };
   #muted: Set<string>;
+  /** Rides that are out with someone, so they are neither drawn nor solid where they were parked. */
+  #away = new Set<Prop>();
+  #offer: { prop: Prop; spot: string } | null = null;
+  #offered: string | null = null;
+  #looked = 0;
 
   constructor(canvas: HTMLCanvasElement, placeId: string, place: Place, self: Self, from: string | null, token: () => Promise<string | null>, muted: Set<string>, on: GameEvents) {
     this.placeId = placeId;
@@ -63,9 +78,9 @@ export class Game {
     this.#mask = buildMask(place);
     this.#on = on;
     this.#muted = muted;
-    this.#me = this.#avatar({ ...self, ...arrival(place, this.#mask, from), dx: 0, dy: 0, f: 0, gesture: null });
-    this.#input = new Input(canvas, () => this.#toScreen(this.#me.x, this.#me.y - 16), this.#tap);
-    this.#net = new Connection(placeId, token, () => this.#me, this.#receive, (s, r) => { if (s !== 'open' && this.#others.size) { this.#others.clear(); this.#people(); } on.status(s, r); });
+    this.#me = this.#avatar({ ...self, ...arrival(place, this.#mask, from), dx: 0, dy: 0, f: 0, c: 0, gesture: null, spot: null });
+    this.#input = new Input(canvas, () => this.#toScreen(this.#me.x, this.#me.y - 16), this.#tap, () => this.use());
+    this.#net = new Connection(placeId, token, () => this.#me, this.#receive, (s, r) => { if (s !== 'open' && this.#others.size) { this.#others.clear(); this.#parked(); this.#people(); } on.status(s, r); });
     window.addEventListener('resize', this.#resize);
     this.#resize();
     this.#people();
@@ -86,6 +101,25 @@ export class Game {
   kick(id: string): void { this.#net.send({ t: 'kick', id }); }
   announceUpdate(): void { this.#net.send({ t: 'updated' }); }
 
+  /** Uses whatever is closest: the action behind the E key and the on-screen button. */
+  use(): void {
+    const me = this.#me;
+    const held = parseSpot(me.spot);
+    if (held && me.prop) {
+      const act = actOf(held.use, me.prop.v);
+      if (!act) { this.#hold(me, null); this.#net.send({ t: 'use', spot: null }); } else if (!me.act) { this.#act(me, act, me.prop); this.#net.send({ t: 'use', spot: me.spot }); }
+      this.#look(true);
+      return;
+    }
+    if (me.act || !this.#offer) return;
+    this.#flush(0, 0);
+    // Shown at once; the room replies only if someone else got there first.
+    if (this.#net.send({ t: 'use', spot: this.#offer.spot })) this.#used(me, this.#offer.spot);
+    // Turning to face it is implied by the spot; announcing it as a move would stand us up again.
+    this.#sent.f = me.f;
+    this.#look(true);
+  }
+
   gesture(g: Gesture): void {
     this.#flush(0, 0);
     this.#play(this.#me, g);
@@ -95,17 +129,83 @@ export class Game {
   /** Swaps in edited scenery without interrupting anyone. */
   replacePlace(place: Place): void {
     this.#scene = new Scene(place);
-    this.#mask = buildMask(place);
+    // Scenery may have moved out from under people; find each piece again or let go of it.
+    for (const a of [this.#me, ...this.#others.values()]) {
+      const lost = a.spot;
+      a.act = null;
+      this.#hold(a, a.spot);
+      if (a === this.#me && lost && !a.spot) this.#net.send({ t: 'use', spot: null });
+    }
+    this.#parked();
+    this.#look(true);
   }
 
-  #avatar(p: Player | (Self & Motion & { gesture: Gesture | null })): Avatar {
-    const a: Avatar = { id: p.id, name: p.name, host: p.host, look: p.look, x: p.x, y: p.y, dx: p.dx, dy: p.dy, f: p.f, ex: 0, ey: 0, heard: performance.now(), stride: 0, gesture: null, started: 0, mirrored: false, bubble: null };
+  /** Applies a "use" from anyone, including us. */
+  #used(a: Avatar, spot: string | null): void {
+    const s = parseSpot(spot);
+    if (!s) return this.#hold(a, null);
+    const prop = findProp(this.#scene.place, s);
+    if (!prop) return;
+    if (s.use.kind !== 'act' && a.spot !== spot) return this.#hold(a, spot);
+    const act = actOf(s.use, prop.v);
+    if (act) this.#act(a, act, prop);
+  }
+
+  #hold(a: Avatar, spot: string | null): void {
+    const s = parseSpot(spot);
+    const prop = s && findProp(this.#scene.place, s);
+    a.spot = prop ? spot : null;
+    a.prop = prop;
+    a.act = null;
+    a.gesture = null;
+    a.dx = a.dy = 0;
+    const seat = s && prop ? seatAt(prop, s.seat) : null;
+    if (seat) a.f = seat.f;
+    this.#parked();
+  }
+
+  #act(a: Avatar, act: Act, prop: Prop): void {
+    if (!a.spot) a.f = lookAt(act, prop, a.x + a.ex, a.y + a.ey);
+    this.#play(a, animOf(act, a.f));
+    a.act = { act, prop };
+  }
+
+  /** Works out which rides are out, and rebuilds collisions when that changes. */
+  #parked(): void {
+    const away = new Set<Prop>();
+    for (const a of [this.#me, ...this.#others.values()]) if (a.prop && isRide(a.spot)) away.add(a.prop);
+    this.#away = away;
+    this.#mask = buildMask(this.#scene.place, away);
+  }
+
+  #look(now = false): void {
+    if (!now && performance.now() - this.#looked < 120) return;
+    this.#looked = performance.now();
+    const me = this.#me;
+    const held = parseSpot(me.spot);
+    let label: string | null = null;
+    this.#offer = null;
+    if (held && me.prop) label = held.use.kind === 'ride' ? 'Hop off' : (actOf(held.use, me.prop.v)?.label ?? 'Stand up');
+    else {
+      const taken = new Set([...this.#others.values()].flatMap((a) => (a.spot ? [a.spot] : [])));
+      this.#offer = nearest(this.#scene.place, me.x, me.y, taken);
+      if (this.#offer) { const u = propDef(this.#offer.prop.k).use!; label = u.kind === 'act' ? actOf(u, this.#offer.prop.v)!.label : u.label; }
+    }
+    if (label !== this.#offered) { this.#offered = label; this.#on.offer(label); }
+  }
+
+  #avatar(p: Player | (Self & Motion & { gesture: Gesture | null; spot: string | null })): Avatar {
+    const a: Avatar = { id: p.id, name: p.name, host: p.host, look: p.look, x: p.x, y: p.y, dx: p.dx, dy: p.dy, f: p.f, c: p.c, ex: 0, ey: 0, heard: performance.now(), stride: 0, gesture: null, started: 0, mirrored: false, bubble: null, spot: null, prop: null, act: null };
+    const s = parseSpot(p.spot);
+    const prop = s && findProp(this.#scene.place, s);
+    if (prop) { a.spot = p.spot; a.prop = prop; a.f = seatAt(prop, s!.seat)?.f ?? a.f; }
     if (p.gesture) this.#play(a, p.gesture);
     return a;
   }
 
   #play(a: Avatar, g: Gesture): void {
     a.dx = a.dy = 0;
+    a.act = null;
     a.gesture = g;
     a.started = performance.now();
     a.mirrored = a.f === 3;
@@ -119,19 +219,27 @@ export class Game {
     switch (m.t) {
       case 'welcome':
         this.#others = new Map(m.players.map((p) => [p.id, this.#avatar(p)]));
+        // After a dropped connection the room has forgotten our seat, so ask for it back.
+        if (this.#me.spot) this.#net.send({ t: 'use', spot: this.#me.spot }); else this.#sent.f = -1;
+        this.#parked();
         this.#people();
         this.#on.chat(m.chat, true);
         return;
-      case 'join': this.#others.set(m.player.id, this.#avatar(m.player)); return this.#people();
-      case 'leave': this.#others.delete(m.id); return this.#people();
+      case 'join': this.#others.set(m.player.id, this.#avatar(m.player)); this.#parked(); return this.#people();
+      case 'leave': this.#others.delete(m.id); this.#parked(); return this.#people();
       case 'move': {
         const a = this.#others.get(m.id);
         if (!a) return;
         const ex = a.x + a.ex - m.x, ey = a.y + a.ey - m.y;
         const far = Math.hypot(ex, ey) > 72;
-        Object.assign(a, { x: m.x, y: m.y, dx: m.dx, dy: m.dy, f: m.f, ex: far ? 0 : ex, ey: far ? 0 : ey, gesture: null, heard: performance.now() });
+        Object.assign(a, { x: m.x, y: m.y, dx: m.dx, dy: m.dy, f: m.f, c: m.c, ex: far ? 0 : ex, ey: far ? 0 : ey, gesture: null, act: null, heard: performance.now() });
+        if (a.spot && !isRide(a.spot)) { a.spot = null; a.prop = null; }
         return;
       }
+      case 'use': { const a = this.#others.get(m.id); if (a) this.#used(a, m.spot); return; }
+      case 'taken':
+        if (this.#me.spot === m.spot) { this.#hold(this.#me, null); this.#look(true); this.#on.taken(); }
+        return;
       case 'gesture': { const a = this.#others.get(m.id); if (a) this.#play(a, m.gesture); return; }
       case 'chat': {
         const a = m.line.from === this.#me.id ? this.#me : this.#others.get(m.line.from);
@@ -163,11 +271,16 @@ export class Game {
   #tap = (sx: number, sy: number): void => {
     let best: Avatar | null = null, bestD = 34;
     for (const a of this.#others.values()) {
-      const p = this.#toScreen(a.x + a.ex, a.y + a.ey - 18);
+      const at = this.#at(a);
+      const p = this.#toScreen(at.x, at.y - 18);
       const d = Math.hypot(p.x - sx, p.y - sy);
       if (d < bestD) { best = a; bestD = d; }
     }
-    if (best) this.#on.pick(best.id);
+    if (best) return this.#on.pick(best.id);
+    const o = this.#offer?.prop ?? this.#me.prop;
+    if (!o || isRide(this.#me.spot)) return;
+    const a = this.#toScreen(o.x, o.y - propDef(o.k).h), b = this.#toScreen(o.x + propDef(o.k).w, o.y);
+    if (sx >= a.x && sx <= b.x && sy >= a.y && sy <= b.y) this.use();
   };
 
   #flush(dx: number, dy: number): void {
@@ -177,7 +290,7 @@ export class Game {
   }
 
   #send(dx: number, dy: number, f: number): void {
-    const m: Motion = { x: Math.round(this.#me.x), y: Math.round(this.#me.y), dx, dy, f };
+    const m: Motion = { x: Math.round(this.#me.x), y: Math.round(this.#me.y), dx, dy, f, c: this.#me.c };
     if (this.#net.send({ t: 'move', ...m })) this.#sent = { ...m, at: performance.now() };
   }
 
@@ -191,17 +304,23 @@ export class Game {
     const wasX = me.x, wasY = me.y;
     me.dx = dx;
     me.dy = dy;
+    const crouch = !me.spot && this.#input.crouching() ? 1 : 0;
+    if (crouch && !me.c && !me.act) me.gesture = null;
+    // Kneeling down to a cat finishes before standing or sneaking changes the pose.
+    if (!me.act || dx || dy) me.c = crouch;
     if (dx || dy) {
       me.gesture = null;
+      me.act = null;
+      if (me.spot && !isRide(me.spot)) { me.spot = null; me.prop = null; }
       // Diagonals keep whichever facing they started with, which avoids flicker.
       if (!dx) me.f = dy < 0 ? 2 : 0;
       else if (!dy) me.f = dx > 0 ? 1 : 3;
       else if (me.f % 2 ? (me.f === 1) !== dx > 0 : (me.f === 2) !== dy < 0) me.f = dx > 0 ? 1 : 3;
-      walk(this.#mask, me, dx, dy, dt);
+      walk(this.#mask, me, dx, dy, dt, pace(me.spot) * (me.c ? SNEAK : 1));
       const portal = portalAt(this.#scene.place, me.x, me.y);
       if (portal && portal !== this.#inPortal) { this.#inPortal = portal; this.#on.portal(portal); } else if (!portal) this.#inPortal = null;
     }
-    const changed = dx !== this.#sent.dx || dy !== this.#sent.dy || me.f !== this.#sent.f;
+    const changed = dx !== this.#sent.dx || dy !== this.#sent.dy || me.f !== this.#sent.f || me.c !== this.#sent.c;
     const since = now - this.#sent.at;
     // Announce turns right away (at most ~16 a second), plus a slow heartbeat to correct drift.
     if ((changed && since > 60) || ((dx || dy) && since > 1500)) this.#send(dx, dy, me.f);
@@ -210,30 +329,54 @@ export class Game {
     for (const a of this.#others.values()) {
       const moving = Boolean(a.dx || a.dy) && now - a.heard < 4000;
       const x = a.x, y = a.y;
-      if (moving) walk(this.#mask, a, a.dx, a.dy, dt);
+      if (moving) walk(this.#mask, a, a.dx, a.dy, dt, pace(a.spot) * (a.c ? SNEAK : 1));
       const ease = Math.exp(-dt * 9);
       a.ex *= ease;
       a.ey *= ease;
       this.#animate(a, dt, moving && (a.x !== x || a.y !== y));
     }
+    this.#look();
     if (!this.asleep) this.#draw(now);
   };
 
   #animate(a: Avatar, dt: number, moving: boolean): void {
-    a.stride = moving ? (a.stride || 0.99) + dt * 7.5 : 0;
+    a.stride = moving ? (a.stride || 0.99) + dt * (a.c ? 4.5 : 7.5) : 0;
+  }
+
+  /** Where someone is drawn: on their seat if they have one, otherwise where they stand. */
+  #at(a: Avatar): { x: number; y: number; z?: number; seated?: boolean } {
+    const s = parseSpot(a.spot);
+    const seat = s && a.prop ? seatAt(a.prop, s.seat) : null;
+    if (seat) return { x: seat.x, y: seat.y, z: seat.y + 0.5, seated: true };
+    const x = a.x + a.ex, y = a.y + a.ey;
+    if (!a.act?.act.there) return { x, y };
+    // Step beside a cat rather than standing on it. Only the drawing moves, never the real position.
+    const o = a.act.prop, half = propDef(o.k).w / 2 + 9;
+    const k = Math.min(1, (performance.now() - a.started) / 200);
+    return { x: x + (o.x + propDef(o.k).w / 2 + (a.f === 1 ? -half : half) - x) * k, y: y + (o.y + 1 - y) * k };
   }
 
   #sprite(a: Avatar, now: number): HTMLCanvasElement {
+    let pose: Pose | null = null;
     if (a.gesture) {
       const t = now - a.started;
-      const pose = samplePose(a.gesture, Math.max(0, t - (t % STEP)));
-      if (pose) {
-        const p = a.mirrored ? mirrorPose(pose) : pose;
-        return poseSprite(a.look, p, p.face);
-      }
-      a.gesture = null;
+      pose = samplePose(a.gesture, Math.max(0, t - (t % STEP)));
+      if (!pose) { a.gesture = null; a.act = null; }
     }
-    return walkSprite(a.look, a.f, a.stride > 0, Math.floor(a.stride) % 4);
+    const look = a.act ? withItem(a.look, a.act.act.item ?? 'none') : a.look;
+    const s = parseSpot(a.spot);
+    if (s && a.prop) {
+      const seat = seatAt(a.prop, s.seat);
+      if (seat) { const q = seatPose(look, a.f, seat.h); return seatSprite(look, withUpper(q.pose, pose), a.f, q.lift); }
+      const kind = s.k as 'scooter' | 'bicycle';
+      return rideSprite(look, kind, a.prop.c, withUpper(ridePose(look, a.f, kind === 'bicycle', Math.floor(a.stride) % 4), pose), a.f);
+    }
+    if (pose) {
+      if (a.act) return poseSprite(look, pose, a.f);
+      const p = a.mirrored ? mirrorPose(pose) : pose;
+      return poseSprite(look, p, p.face);
+    }
+    return walkSprite(a.look, a.f, a.stride > 0, Math.floor(a.stride) % 4, a.c === 1);
   }
 
   #draw(now: number): void {
@@ -242,25 +385,37 @@ export class Game {
     v.x = cam(me.x, v.w / v.scale, place.w * TILE);
     v.y = cam(me.y - 16, v.h / v.scale, place.h * TILE);
     const everyone = [...this.#others.values(), me];
-    const actors: Actor[] = everyone.map((a) => ({ x: a.x + a.ex, y: a.y + a.ey, sprite: this.#sprite(a, now) }));
-    this.#scene.draw(this.#g, v, actors, now, darkness(place.light));
+    const actors: Actor[] = everyone.map((a) => ({ ...this.#at(a), sprite: this.#sprite(a, now) }));
+    this.#scene.draw(this.#g, v, actors, now, darkness(place.light), this.#away);
 
     const g = this.#g;
     g.setTransform(1, 0, 0, 1, 0, 0);
     const u = v.w / this.#canvas.clientWidth;
     for (const p of place.portals) if (p.label) this.#label(p.label, ((p.x + p.w / 2) * TILE - v.x) * v.scale, ((p.y * TILE - 26) - v.y) * v.scale, u, '#ffe9b0');
     for (const a of everyone.sort((p, q) => p.y - q.y)) {
-      const x = (Math.round(a.x + a.ex) - v.x) * v.scale;
-      const y = (Math.round(a.y + a.ey) - v.y) * v.scale;
-      this.#label(a.name, x, y + 13 * u, u, a.host ? '#ffd76a' : '#fff6e6');
-      const top = y - 43 * v.scale;
+      const at = this.#at(a);
+      const x = (Math.round(at.x) - v.x) * v.scale;
+      const y = (Math.round(at.y) - v.y) * v.scale;
+      // Sneaking hides your name from everyone else.
+      if (!a.c || a === me) this.#label(a.name, x, y + 13 * u, u, a.host ? '#ffd76a' : '#fff6e6');
+      const top = y - (isRide(a.spot) ? 52 : 43) * v.scale;
       if (a.bubble && a.bubble.until > now) this.#bubble(a.bubble.lines, x, top, u);
-      else if (a.gesture?.emote && now - a.started < 2400) {
+      else if ((a.act?.act.emote ?? a.gesture?.emote) && now - a.started < 2400) {
+        const o = a.act?.act.there ? a.act.prop : null;
+        const ex = o ? (o.x + propDef(o.k).w / 2 - v.x) * v.scale : x;
+        const ey = o ? (o.y - propDef(o.k).h - v.y) * v.scale : top;
         g.font = `${22 * u}px ${FONT}`;
         g.textAlign = 'center';
         g.fillStyle = '#fff';
-        g.fillText(a.gesture.emote, x, top - 6 * u - Math.min(1, (now - a.started) / 200) * 6 * u);
+        g.fillText((a.act?.act.emote ?? a.gesture?.emote)!, ex, ey - 6 * u - Math.min(1, (now - a.started) / 200) * 6 * u);
       }
+    }
+    const near = this.#me.act ? null : this.#offer?.prop;
+    if (near) {
+      // A small bobbing arrow over whatever the use button is pointing at.
+      const d = propDef(near.k), k = v.scale;
+      const x = Math.round((near.x + d.w / 2 - v.x) * k), y = Math.round((near.y - Math.min(d.h, 60) - 8 - v.y + (Math.sin(now / 260) > 0 ? 1 : 0)) * k);
+      for (const [pad, color] of [[1, '#2b2233'], [0, '#f6c945']] as const) { g.fillStyle = color; for (let i = 0; i < 4; i++) g.fillRect(x - (4 - i + pad) * k, y + (i - pad) * k, (8 - i * 2 + pad * 2) * k, (1 + pad * 2) * k); }
     }
     const s = this.#input.stick;
     if (s) {

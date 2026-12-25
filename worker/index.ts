@@ -1,6 +1,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { dict, int, text, uuid } from '../src/shared/clean.ts';
 import { cleanGesture } from '../src/shared/gesture.ts';
+import { isHeld, isRide, parseSpot } from '../src/shared/interact.ts';
 import { cleanLook } from '../src/shared/look.ts';
 import { SIZE } from '../src/shared/place.ts';
 import { TILE } from '../src/shared/catalog.ts';
@@ -90,7 +91,7 @@ export class Room extends DurableObject<Env> {
     for (const ws of this.ctx.getWebSockets(who.id)) ws.close(CLOSE.replaced, 'Opened somewhere else');
 
     const { 0: client, 1: server } = new WebSocketPair();
-    const player: Player = { ...who, dx: 0, dy: 0, f: 0, gesture: null };
+    const player: Player = { ...who, dx: 0, dy: 0, f: 0, c: 0, gesture: null, spot: null };
     this.ctx.acceptWebSocket(server, [who.id]);
     server.serializeAttachment(player);
     this.#send(server, { t: 'welcome', you: who.id, players: others, chat: this.#history() });
@@ -109,9 +110,10 @@ export class Room extends DurableObject<Env> {
         if (!this.#allow(ws, 'act', 30, 15)) return;
         const motion = {
           x: int(msg.x, 0, MAX_POS, me.x), y: int(msg.y, 0, MAX_POS, me.y),
-          dx: int(msg.dx, -1, 1, 0), dy: int(msg.dy, -1, 1, 0), f: int(msg.f, 0, 3, me.f),
+          dx: int(msg.dx, -1, 1, 0), dy: int(msg.dy, -1, 1, 0), f: int(msg.f, 0, 3, me.f), c: int(msg.c, 0, 1, 0),
         };
-        ws.serializeAttachment({ ...me, ...motion, gesture: null } satisfies Player);
+        // Walking off stands you up; a ride comes along.
+        ws.serializeAttachment({ ...me, ...motion, gesture: null, spot: isRide(me.spot) ? me.spot : null } satisfies Player);
         this.#broadcast({ t: 'move', id: me.id, ...motion }, me.id);
         return;
       }
@@ -122,6 +124,17 @@ export class Room extends DurableObject<Env> {
         // Only loops are remembered, so people arriving later see who is sitting or dancing.
         ws.serializeAttachment({ ...me, dx: 0, dy: 0, gesture: gesture.loop ? gesture : null } satisfies Player);
         this.#broadcast({ t: 'gesture', id: me.id, gesture }, me.id);
+        return;
+      }
+      case 'use': {
+        if (!this.#allow(ws, 'act', 30, 15)) return;
+        const spot = parseSpot(msg.spot);
+        if (msg.spot !== null && !spot) return;
+        const name = spot ? String(msg.spot) : null;
+        if (spot && isHeld(spot) && this.#players(me.id).some((p) => p.spot === name)) return this.#send(ws, { t: 'taken', spot: name! });
+        // Quick acts like petting a cat are passed along but not remembered, and don't cost you your seat.
+        if (!spot || isHeld(spot)) ws.serializeAttachment({ ...me, dx: 0, dy: 0, gesture: null, spot: name } satisfies Player);
+        this.#broadcast({ t: 'use', id: me.id, spot: name }, me.id);
         return;
       }
       case 'chat': {

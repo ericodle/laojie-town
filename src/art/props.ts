@@ -1,4 +1,7 @@
 import { propDef, type PropKind } from '../shared/catalog.ts';
+import type { Pose } from '../shared/gesture.ts';
+import type { Look } from '../shared/look.ts';
+import { ORIGIN, renderCharacter } from './character.ts';
 import { noise } from './tiles.ts';
 import { mix, Px, rgb, shade, tint } from './px.ts';
 
@@ -253,6 +256,31 @@ const DRAW: Record<PropKind, Draw> = {
   arcade: (p, c) => { box(p, 2, 1, 16, 36, c); p.rect(3, 2, 14, 5, GOLD); p.rect(5, 4, 10, 1, RED); p.rect(4, 9, 12, 10, INK); p.rect(5, 10, 10, 8, 0x3c8fb0); p.rect(7, 12, 2, 2, GOLD); p.rect(11, 14, 3, 2, 0xef94b3); p.rect(2, 20, 16, 4, tint(c, 0.3)); p.rect(5, 18, 1, 3, INK); p.set(5, 18, RED); p.set(10, 21, RED); p.set(12, 21, GOLD); p.set(14, 21, 0x7fb255); p.rect(6, 27, 8, 6, shade(c, 0.35)); },
   screen: (p, c) => { for (let i = 0; i < 4; i++) { const y = i % 2 ? 2 : 0; box(p, 1 + i * 12, 1 + y, 10, 36, WOOD); p.rect(2 + i * 12, 3 + y, 8, 26, CREAM); p.line(4 + i * 12, 28 + y, 7 + i * 12, 12 + y, 1, 0x6d5040); for (let k = 0; k < 5; k++) p.rect(3 + i * 12 + noise(k, i, 80) * 5, 7 + y + k * 4, 2, 2, k % 2 ? c : 0xef94b3); p.rect(2 + i * 12, 30 + y, 8, 5, shade(c, 0.1)); } },
 };
+
+/** A ride with someone on it, drawn in a character frame. Parked scenery only has a side view. */
+export function renderRider(kind: 'scooter' | 'bicycle', tintHex: string, look: Look, pose: Pose, facing: number): Px {
+  const rider = renderCharacter(look, pose, facing);
+  const out = new Px(rider.w, rider.h);
+  const stamp = (from: Px, x: number, y: number) => { for (let j = 0; j < from.h; j++) for (let i = 0; i < from.w; i++) { const c = from.get(i, j); if (c >= 0) out.set(x + i, y + j, c); } };
+  if (facing % 2) {
+    const ride = renderProp(kind, tintHex, 0, facing === 3);
+    stamp(ride, ORIGIN.x - 16, ORIGIN.y + 1 - ride.h);
+    stamp(rider, 0, 0);
+    return out;
+  }
+  stamp(rider, 0, 0);
+  const c = rgb(tintHex), { x, y } = ORIGIN, front = facing === 0, slim = kind === 'bicycle';
+  out.part((p) => p.rect(x - 1, y - (slim ? 9 : 6), 3, slim ? 10 : 7, INK));
+  if (slim) {
+    out.rect(x, y - 13, 1, 6, c);
+    if (front) { box(out, x - 3, y - 17, 7, 6, 0xc9a27a); out.rect(x - 6, y - 19, 13, 1, IRON); } else out.rect(x - 2, y - 15, 5, 2, WOOD);
+  } else {
+    out.part((p) => { p.rect(x - 4, y - 13, 9, 9, c); p.rect(x - 3, y - 4, 7, 1, c); });
+    out.rect(x - 3, y - 12, 7, 1, tint(c, 0.35));
+    if (front) { out.rect(x - 1, y - 10, 3, 3, GLOW); out.part((p) => p.rect(x - 7, y - 17, 15, 2, IRON)); } else { out.rect(x - 1, y - 9, 3, 2, RED); out.rect(x - 2, y - 6, 5, 2, 0xffffff); }
+  }
+  return out;
+}
 
 export function renderProp(kind: PropKind, tintHex: string, variant: number, flip: boolean): Px {
   const def = propDef(kind);

@@ -2,6 +2,7 @@
  * Full-stack check against a local Supabase and the production build:
  *   npm run db:start && npm run db:reset && npm run test:e2e
  * It never clears a database itself, so your own local places are safe.
+ * To keep your own town, point it at a second stack with LAOJIE_LOCAL_SUPABASE and DB_URL.
  * Set SHOTS=/some/dir to keep screenshots.
  */
 import assert from 'node:assert/strict';
@@ -62,7 +63,8 @@ const watch = (page: Page, who: string) => {
 try {
   await until('server', async () => { try { return (await fetch(`${BASE}/api/config`)).ok; } catch { return false; } }, 30000);
 
-  step('host signs up, designs a character, and builds the starter town');
+  sql(`select set_admin('MEI-${run}@example.com')`);
+  step('the configured admin signs up, designs a character, and builds the starter town');
   const desk = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   const host = await desk.newPage();
   watch(host, 'host');
@@ -82,9 +84,6 @@ try {
   await host.getByRole('tab', { name: 'Clothes' }).click();
   await shot(host, '04-wardrobe-clothes');
   await host.getByRole('button', { name: 'Enter town' }).click();
-  await host.getByText('The street isn’t open yet').waitFor();
-  assert.match(sql(`select make_host('mei-${run}@example.com')`), /is now a host/);
-  await host.getByRole('button', { name: 'Check again' }).click();
   await host.getByRole('button', { name: 'Build the starter town' }).click();
   await host.getByPlaceholder('Say something').waitFor();
   await host.waitForTimeout(500);
@@ -119,6 +118,66 @@ try {
   await shot(host, '06-gestures');
   await host.getByRole('button', { name: 'Gestures' }).click();
 
+  step('scenery can be used: petting, sitting, riding, and sneaking');
+  const spots = JSON.parse(sql(`select json_agg(p) from places, jsonb_array_elements(data->'props') p where is_home and p->>'k' in ('cat','table','scooter')`)) as { k: string; x: number; y: number }[];
+  const spot = (k: string, seat = 0) => { const o = spots.find((p) => p.k === k)!; return `${k}:${o.x}:${o.y}:${seat}`; };
+  /** Puts the host's own character at a point by editing the arrival tile and re-entering. */
+  const stand = async (x: number, y: number) => {
+    sql(`update places set data = jsonb_set(data, '{spawn}', '{"x":${Math.floor(x / 16)},"y":${Math.floor(y / 16)}}') where id='${street}'`);
+    await host.reload();
+    await host.getByPlaceholder('Say something').waitFor();
+  };
+  const near = async (k: string, dx: number, dy: number) => { const o = spots.find((p) => p.k === k)!; await stand(o.x + dx, o.y + dy); };
+  const use = host.locator('.offer');
+
+  await near('cat', 9, 6);
+  await use.filter({ hasText: 'Pet the cat' }).waitFor();
+  await host.keyboard.press('KeyE');
+  await m.wait('petting', (x) => x.t === 'use' && x.spot === spot('cat'));
+  await host.waitForTimeout(600);
+  await shot(host, '17-pet');
+
+  await near('scooter', 16, 8);
+  await use.filter({ hasText: 'Ride the scooter' }).click();
+  await m.wait('mounting', (x) => x.t === 'use' && x.spot === spot('scooter'));
+  m.send({ t: 'use', spot: spot('scooter') });
+  await m.wait('the scooter being taken', (x) => x.t === 'taken');
+  const rode = m.got.length;
+  await host.keyboard.down('KeyD');
+  await host.waitForTimeout(700);
+  await shot(host, '18-ride');
+  await host.keyboard.up('KeyD');
+  await until('riding to be faster than walking', () => { const s = m.got.slice(rode).filter((x) => x.t === 'move'); return s.length > 1 && s[s.length - 1].dx === 0 && s[s.length - 1].x - s[0].x > 78 * 0.7 * 1.4; });
+  const late = await (await bot('Late')).enter(street);
+  assert.equal(late.got[0].players.find((p: Msg) => p.name === 'Mei').spot, spot('scooter'), 'newcomers see who is riding');
+  late.ws.close();
+  await use.filter({ hasText: 'Hop off' }).click();
+  await m.wait('hopping off', (x) => x.t === 'use' && x.spot === null);
+
+  m.send({ t: 'use', spot: spot('table', 0) });
+  await near('table', 8, 12);
+  await use.filter({ hasText: 'Sit down' }).click();
+  await m.wait('the free stool', (x) => x.t === 'use' && x.spot === spot('table', 1));
+  const sat = m.got.length;
+  await use.filter({ hasText: 'Dig in' }).click();
+  await host.waitForTimeout(500);
+  await shot(host, '19-table');
+  assert.equal(m.got.slice(sat).some((x) => x.t === 'move'), false, 'sitting and eating never stand you up');
+  m.send({ t: 'use', spot: 'shophouse:0:0:0' });
+  m.send({ t: 'use', spot: 'bench:0:0:9' });
+
+  const before = m.got.length;
+  await host.keyboard.down('Control');
+  await host.keyboard.down('ArrowDown');
+  await host.waitForTimeout(700);
+  await shot(host, '20-sneak');
+  await host.keyboard.up('ArrowDown');
+  await host.keyboard.up('Control');
+  await until('sneaking, then standing', () => { const s = m.got.slice(before).filter((x) => x.t === 'move'); return s.some((x) => x.c === 1 && x.dy === 1) && s[s.length - 1].c === 0; });
+  const sneak = m.got.slice(before).filter((x) => x.t === 'move');
+  assert.ok(sneak[sneak.length - 1].y - sneak[0].y < 78 * 0.75, 'sneaking is slower than walking');
+  await stand(31 * 16, 24 * 16);
+
   // From here the bot, the host's desktop, and a guest's phone each go their own way at once.
   let phone!: BrowserContext, guest!: Page;
   const probe = async () => {
@@ -142,7 +201,7 @@ try {
     assert.deepEqual(await (await ming.rest(`places?id=eq.${street}`, { method: 'DELETE' })).json(), []);
     assert.ok((await ming.rest('rpc/set_home', { method: 'POST', body: JSON.stringify({ place: street }) })).status >= 400);
     assert.ok((await ming.rest('rpc/moderate', { method: 'POST', body: JSON.stringify({ person: ming.id, host: true, banned: false }) })).status >= 400);
-    assert.ok((await ming.rest('rpc/make_host', { method: 'POST', body: JSON.stringify({ email: 'a@b.c' }) })).status >= 400);
+    assert.ok((await ming.rest('rpc/set_admin', { method: 'POST', body: JSON.stringify({ email: 'a@b.c' }) })).status >= 400);
     assert.ok((await ming.rest('gestures', { method: 'POST', body: JSON.stringify({ data: {}, owner: welcome.players[0].id }) })).status >= 400);
     assert.ok((await fetch(`${local.supabaseUrl}/rest/v1/places`, { headers: { apikey: local.supabasePublishableKey } })).status >= 400);
     const [h, p, s] = ming.token.split('.');
@@ -180,7 +239,7 @@ try {
     await host.getByRole('button', { name: 'Shophouse' }).click();
     await host.getByLabel('Sign').fill('米粉湯');
     const map = (await host.locator('.builder > canvas').boundingBox())!;
-    const before = Number(sql(`select jsonb_array_length(data->'props') from places where id='${street}'`));
+    const propsBefore = Number(sql(`select jsonb_array_length(data->'props') from places where id='${street}'`));
     await host.mouse.click(map.x + map.width * 0.5, map.y + map.height * 0.6);
     await host.mouse.move(map.x + map.width * 0.3, map.y + map.height * 0.7);
     await shot(host, '09-builder');
@@ -196,7 +255,7 @@ try {
     await shot(host, '10-builder-walls');
     await host.getByRole('button', { name: 'Save', exact: true }).click();
     await m.wait('update notice', (x) => x.t === 'updated');
-    assert.equal(Number(sql(`select jsonb_array_length(data->'props') from places where id='${street}'`)), before + 1);
+    assert.equal(Number(sql(`select jsonb_array_length(data->'props') from places where id='${street}'`)), propsBefore + 1);
     await host.getByRole('button', { name: 'Close builder' }).click();
   };
   const visiting = async () => {
@@ -242,6 +301,18 @@ try {
   };
   await Promise.all([probe(), hosting(), visiting()]);
 
+  step('there is one admin, and hosts can’t touch the role');
+  const helper = await bot('Helper');
+  sql(`update profiles set is_host = true where id = '${helper.id}'`);
+  const mei = welcome.players[0].id as string;
+  const order = (person: string, asHost: boolean, banned: boolean) => helper.rest('rpc/moderate', { method: 'POST', body: JSON.stringify({ person, host: asHost, banned }) });
+  assert.ok((await order(mei, false, true)).status >= 400, 'a host cannot ban the admin');
+  assert.ok((await order(ming.id, true, false)).status >= 400, 'a host cannot appoint hosts');
+  assert.ok((await order(ming.id, false, false)).status < 300, 'a host can manage players');
+  assert.ok((await helper.rest('rpc/claim_admin', { method: 'POST', body: '{}' })).status >= 400);
+  assert.ok((await helper.rest('town')).status >= 400, 'the admin email is not readable');
+  assert.equal(sql('select count(*) from profiles where is_admin'), '1');
+
   step('bans remove people and keep them out');
   await host.getByRole('button', { name: 'Menu' }).click();
   await host.getByRole('button', { name: 'Residents' }).click();
@@ -262,6 +333,9 @@ try {
   errors.length = real;
 
   assert.deepEqual(errors, [], 'no browser errors');
+  
+  sql("select set_admin('nobody@example.com')");
+  assert.equal(sql(`select is_admin or is_host from profiles where id = '${mei}'`), 'f', 'changing the config hands the town over');
   console.log('All good.');
 } finally {
   await browser.close();

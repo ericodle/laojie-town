@@ -92,3 +92,9 @@ export function teahouseInterior(street: string): Place {
   p.portals.push({ x: 11, y: 14, w: 2, h: 1, to: street, label: 'Old Street' });
   return p;
 }
+
+/** The two linked places every new town can start with. */
+export const starterTown = (street: string, tea: string): { id: string; name: string; description: string; place: Place }[] => [
+  { id: street, name: 'Old Street', description: 'Brick shophouses, a night market, and a temple by the river.', place: oldStreet(tea) },
+  { id: tea, name: 'Grandma’s Teahouse', description: 'Oolong, tatami, and a sleepy cat.', place: teahouseInterior(street) },
+];

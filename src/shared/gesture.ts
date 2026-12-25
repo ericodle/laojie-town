@@ -78,14 +78,16 @@ export function samplePose(g: Gesture, t: number): Pose | null {
 }
 
 export function mirrorPose(p: Pose): Pose {
+  // Side views measure these forward from the body, so turning around leaves them alone.
+  const s = p.face === 1 || p.face === 3 ? 1 : -1;
   return {
-    ...p, x: -p.x, lean: -p.lean, tilt: -p.tilt,
+    ...p, x: p.x * s, lean: p.lean * s, tilt: p.tilt * s,
     la: p.ra, lf: p.rf, ra: p.la, rf: p.lf, ll: p.rl, lk: p.rk, rl: p.ll, rk: p.lk,
     face: p.face === 1 ? 3 : p.face === 3 ? 1 : p.face,
   };
 }
 
-const key = (ms: number, pose: Partial<Pose>, smooth = true): Keyframe => ({ ms, smooth, pose: { ...REST, ...pose } });
+export const key = (ms: number, pose: Partial<Pose>, smooth = true): Keyframe => ({ ms, smooth, pose: { ...REST, ...pose } });
 
 export const BUILTIN_GESTURES: Gesture[] = [
   { name: 'Wave', emote: '👋', loop: false, frames: [

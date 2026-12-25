@@ -65,6 +65,7 @@ export function World({ profile, onProfile }: { profile: Profile; onProfile: (p:
   const [tray, setTray] = useState(false);
   const [editing, setEditing] = useState<PlaceDoc | null>(null);
   const [toast, setToast] = useState('');
+  const [offer, setOffer] = useState<string | null>(null);
   const [round, setRound] = useState(0);
   const [muted] = useState(() => new Set<string>(JSON.parse(remembered('laojie:muted') ?? '[]') as string[]));
   const task = useTask();
@@ -111,11 +112,13 @@ export function World({ profile, onProfile }: { profile: Profile; onProfile: (p:
       people: setPeople,
       portal: (p) => void go(p.to, here.id),
       pick: setPicked,
+      offer: setOffer,
+      taken: () => say('Someone got there first.'),
       slow: () => say('Slow down a little. That message wasn’t sent.'),
       updated: () => void api.loadPlace(here.id).then((d) => { if (d && latest.current.here?.id === d.id) { g.replacePlace(d.place); if (!profile.host) say('The host just changed this place.'); } }, () => {}),
     });
     game.current = g;
-    return () => { g.dispose(); game.current = null; };
+    return () => { g.dispose(); game.current = null; setOffer(null); };
   }, [here?.id, profile.name, profile.look, profile.host, round]);
 
   useEffect(() => { if (game.current) { game.current.paused = Boolean(panel || editing || picked); game.current.asleep = Boolean(editing); } });
@@ -168,6 +171,7 @@ export function World({ profile, onProfile }: { profile: Profile; onProfile: (p:
         <button class="gestures" aria-expanded={tray} onClick={() => setTray(!tray)} aria-label="Gestures">👋</button>
         <Chat lines={lines} muted={muted} me={profile.id} host={profile.host} ready={status.s === 'open'} onSend={(t) => game.current?.chat(t) ?? false} onDelete={(id) => game.current?.unchat(id)} />
       </footer>
+      {offer && status.s === 'open' && <button class="primary offer" onClick={(e) => { e.currentTarget.blur(); game.current?.use(); }}>{offer}<kbd>E</kbd></button>}
       {toast && <p class="toast" role="status">{toast}</p>}
 
       {target && <Sheet title={target.name} onClose={() => setPicked(null)}>
@@ -189,11 +193,11 @@ export function World({ profile, onProfile }: { profile: Profile; onProfile: (p:
           {profile.host && <button onClick={() => setPanel('residents')}>Residents</button>}
           <button onClick={() => void api.signOut()}>Sign out</button>
         </div>
-        <p class="hint">Walk with WASD or the arrow keys, hold the mouse, or drag a thumb anywhere. Press Enter to chat. Tap someone to see their card.</p>
+        <p class="hint">Walk with WASD or the arrow keys, hold the mouse, or drag a thumb anywhere. Hold Ctrl or Shift, or push your thumb gently, to sneak. Press E or tap the red button to use what’s beside you. Press Enter to chat. Tap someone to see their card.</p>
         <p class="hint">To install the town as an app, choose “Install” or “Add to Home Screen” in your browser’s menu.</p>
       </Sheet>}
       {panel === 'places' && places && <Places places={places} here={here?.id ?? null} host={profile.host} reload={loadPlaces} onGo={(id) => void go(id, null)} onEdit={(d) => { close(); setEditing(d); }} onClose={close} />}
-      {panel === 'residents' && <Residents me={profile.id} onRemoved={(id) => game.current?.kick(id)} onClose={close} />}
+      {panel === 'residents' && <Residents me={profile.id} admin={profile.admin} onRemoved={(id) => game.current?.kick(id)} onClose={close} />}
       {panel === 'wardrobe' && <Wardrobe profile={profile} onClose={close} onSaved={(name, look) => { close(); onProfile({ ...profile, name, look }); }} />}
       {panel === 'studio' && <Studio look={profile.look} saved={gestures} host={profile.host} reload={loadGestures} onClose={close} />}
       {editing && <Builder doc={editing} places={places ?? []} onClose={() => setEditing(null)} onSaved={(d) => {

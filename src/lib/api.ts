@@ -12,7 +12,7 @@ let config: Config;
 let auth: InstanceType<typeof AuthClient>;
 let db: PostgrestClient;
 
-export type Profile = { id: string; name: string; look: Look; fresh: boolean; host: boolean; banned: boolean };
+export type Profile = { id: string; name: string; look: Look; fresh: boolean; admin: boolean; host: boolean; banned: boolean };
 export type PlaceInfo = { id: string; name: string; description: string; published: boolean; home: boolean };
 export type PlaceDoc = PlaceInfo & { place: Place };
 export type SavedGesture = { id: string; mine: boolean; shared: boolean; gesture: Gesture };
@@ -83,8 +83,8 @@ export async function signOut(): Promise<void> {
   await auth.signOut({ scope: 'local' });
 }
 
-type ProfileRow = { id: string; name: string; look: unknown; is_host: boolean; is_banned: boolean };
-const toProfile = (r: ProfileRow): Profile => ({ id: r.id, name: r.name, look: cleanLook(r.look), fresh: Object.keys(dict(r.look)).length === 0, host: r.is_host, banned: r.is_banned });
+type ProfileRow = { id: string; name: string; look: unknown; is_admin: boolean; is_host: boolean; is_banned: boolean };
+const toProfile = (r: ProfileRow): Profile => ({ id: r.id, name: r.name, look: cleanLook(r.look), fresh: Object.keys(dict(r.look)).length === 0, admin: r.is_admin, host: r.is_host, banned: r.is_banned });
 
 export async function myProfile(id: string): Promise<Profile> {
   return toProfile(ok(await db.from('profiles').select('*').eq('id', id).single()) as ProfileRow);
