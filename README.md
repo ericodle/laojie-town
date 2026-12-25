@@ -48,7 +48,7 @@ To be the admin with your own email instead, change `admin` in the `local` secti
    - Set the Site URL to your town's address (you get it in step 4) and add it as a redirect URL.
    - Turn on anonymous sign-ins if you want guests, and consider a CAPTCHA if the address will be public.
    - Supabase's built-in email sender is only meant for testing. Either add your own SMTP server or turn off email confirmation.
-3. Copy `.env.town.example` to `.env.town` and fill in your project URL, your **publishable** key (never the secret key), and the email you will sign in with as the admin. Git ignores this file, so nothing about your town ends up in a public repository. Other options, such as guests and the size limit, are in `town.config.ts`.
+3. Copy `.env.town.example` to `.env.town` and fill in your project URL, your **publishable** key (never the secret key), the email you will sign in with as the admin, and your town's name. Git ignores this file, so nothing about your town ends up in a public repository. Other options, such as guests and the size limit, are in `town.config.ts`.
 4. Deploy. This also tells your database who the admin is:
    ```sh
    npx cf auth login

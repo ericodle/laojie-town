@@ -1,11 +1,7 @@
 /** Draws the app icons with the game's own art, so there are no binary sources to maintain. */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { crc32, deflateSync } from 'node:zlib';
-import { renderCharacter } from '../src/art/character.ts';
-import { renderProp } from '../src/art/props.ts';
 import { Px } from '../src/art/px.ts';
-import { REST } from '../src/shared/gesture.ts';
-import { DEFAULT_LOOK } from '../src/shared/look.ts';
 
 function png(px: Px, size: number): Buffer {
   const row = size * 3 + 1;
@@ -29,25 +25,38 @@ function png(px: Px, size: number): Buffer {
   return Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), chunk('IHDR', head), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
 }
 
-const stamp = (to: Px, from: Px, x: number, y: number) => {
-  for (let j = 0; j < from.h; j++) for (let i = 0; i < from.w; i++) if (from.get(i, j) >= 0) to.set(x + i, y + j, from.get(i, j));
-};
-
-/** `pad` leaves room for launchers that crop icons to a circle. */
+/** A smiling paper lantern with cat ears. `pad` leaves room for launchers that crop icons to a circle. */
 function icon(pad: number): Px {
-  const n = 48 + pad * 2;
+  const n = 32 + pad * 2, c = n / 2;
   const px = new Px(n, n);
-  px.rect(0, 0, n, n, 0xf0a65a);
-  px.rect(0, 0, n, Math.round(n * 0.42), 0xd9583b);
-  px.oval(n / 2, n * 0.52, 19, 19, 0xffd98a);
-  px.rect(0, n - 9 - pad, n, 9 + pad, 0xc27155);
-  for (let y = n - 9 - pad; y < n; y += 4) px.rect(0, y, n, 1, 0x9c5a48);
-  const lanterns = renderProp('lanterns', '#ffffff', 0, false);
-  stamp(px, lanterns, Math.round(n / 2 - 48), pad - 5);
-  stamp(px, renderCharacter({ ...DEFAULT_LOOK, held: 'bubble-tea' }, { ...REST, ra: 30, rf: 60, la: 150, eyes: 2 }, 0), Math.round(n / 2 - 28), n - 4 - pad - 64);
+  const INK = 0x4a1f2b, RED = 0xf0584f, LIGHT = 0xff8a75, DEEP = 0xcf3a42, GOLD = 0xffcf5c;
+  px.rect(0, 0, n, n, 0xffdf9e);
+  px.oval(c, c, 14.5, 14.5, 0xffeec4);
+  const at = (x: number) => Math.round(c - 16 + x), y0 = Math.round(c - 16);
+  const box = (x: number, y: number, w: number, h: number, color: number) => px.rect(at(x), y0 + y, w, h, color);
+  // Ears first, so the round body sits over their base.
+  for (const ear of [9, 22]) for (let i = 0; i < 8; i++) {
+    const w = Math.min(4, Math.ceil(i / 2) + 0.5);
+    box(Math.round(ear - w), 2 + i, Math.round(w * 2) + 1, 1, INK);
+    if (i > 0) box(Math.round(ear - w) + 1, 2 + i, Math.round(w * 2) - 1, 1, RED);
+    if (i > 2) box(ear - 1, 2 + i, 2, 1, 0xffb3a6);
+  }
+  px.oval(c, y0 + 17, 13.5, 10.5, INK);
+  px.oval(c, y0 + 17, 12.5, 9.5, DEEP);
+  px.oval(c, y0 + 17, 12.5, 9.5, RED, (_x, y) => y < 5);
+  box(8, 10, 5, 1, LIGHT); box(6, 11, 4, 1, LIGHT); box(5, 12, 2, 2, LIGHT);
+  // Brass cap, base, and tassel.
+  box(11, 6, 10, 3, INK); box(12, 7, 8, 1, GOLD);
+  box(11, 26, 10, 3, INK); box(12, 27, 8, 1, GOLD);
+  box(15, 29, 2, 3, GOLD);
+  // Big shiny eyes, rosy cheeks, and a little cat mouth.
+  for (const x of [8, 20]) { box(x, 14, 4, 5, INK); box(x + 1, 13, 2, 1, INK); box(x + 1, 19, 2, 1, INK); box(x + 1, 14, 2, 2, 0xffffff); box(x + 2, 17, 1, 1, 0xffffff); }
+  box(5, 19, 3, 2, 0xffb3a6); box(24, 19, 3, 2, 0xffb3a6);
+  box(15, 18, 2, 1, GOLD);
+  box(13, 20, 1, 1, INK); box(14, 21, 1, 1, INK); box(15, 20, 2, 1, INK); box(17, 21, 1, 1, INK); box(18, 20, 1, 1, INK);
   return px;
 }
 
 const dir = new URL('../public/icons/', import.meta.url);
 mkdirSync(dir, { recursive: true });
-for (const [name, size, pad] of [['180', 180, 0], ['192', 192, 0], ['512', 512, 0], ['maskable', 512, 8]] as const) writeFileSync(new URL(`${name}.png`, dir), png(icon(pad), size));
+for (const [name, size, pad] of [['32', 32, 0], ['180', 180, 2], ['192', 192, 0], ['512', 512, 0], ['maskable', 512, 6]] as const) writeFileSync(new URL(`${name}.png`, dir), png(icon(pad), size));

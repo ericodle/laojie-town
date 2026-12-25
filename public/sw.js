@@ -1,5 +1,5 @@
 // Keeps the app shell available offline. Game data always comes from the network.
-const CACHE = 'laojie-1';
+const CACHE = 'laojie-2';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then((c) => c.addAll(['/', '/manifest.webmanifest', '/icons/192.png'])).then(() => self.skipWaiting()));

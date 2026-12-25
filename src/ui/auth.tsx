@@ -36,7 +36,7 @@ export function Auth() {
     <main class="front"><Backdrop />
       <div class="card">
         <Crowd />
-        <h1><span lang="zh-Hant-TW">老街</span> Laojie Town</h1>
+        <h1><span lang="zh-Hant-TW">老街</span> {__TOWN__}</h1>
         <p>An old street to wander with friends and family.</p>
         <form onSubmit={submit}>
           {(mode === 'up' || mode === 'guest') && <label>Name<input required maxLength={20} value={name} autocomplete="nickname" onInput={(e) => setName(e.currentTarget.value)} /></label>}

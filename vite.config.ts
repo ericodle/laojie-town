@@ -2,6 +2,33 @@ import { cloudflare } from '@cloudflare/vite-plugin';
 import { defineConfig, type Plugin } from 'vite';
 import { local, town } from './town.config.ts';
 
+const escape = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+
+/** Puts the town's own name on the page, the browser tab, and the installed app. */
+const naming = (): Plugin => {
+  const { name } = town;
+  const manifest = JSON.stringify({
+    id: '/', name, short_name: name, description: `${name}: a pixel old street to wander with friends and family.`,
+    start_url: '/', scope: '/', display: 'standalone', background_color: '#2b2233', theme_color: '#2b2233', categories: ['games', 'social'],
+    icons: [
+      { src: '/icons/192.png', sizes: '192x192', type: 'image/png' },
+      { src: '/icons/512.png', sizes: '512x512', type: 'image/png' },
+      { src: '/icons/maskable.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+    ],
+  }, null, 2);
+  return {
+    name: 'town-name',
+    config: () => ({ define: { __TOWN__: JSON.stringify(name) } }),
+    transformIndexHtml: (html) => html.replace(/%TOWN%/g, () => escape(name)),
+    configureServer(server) {
+      server.middlewares.use('/manifest.webmanifest', (_req, res) => { res.setHeader('content-type', 'application/manifest+json'); res.end(manifest); });
+    },
+    generateBundle() {
+      if (this.environment.name === 'client') this.emitFile({ type: 'asset', fileName: 'manifest.webmanifest', source: manifest });
+    },
+  };
+};
+
 /** Response headers for the page. The browser may only talk to this town and its own database. */
 const headers = (): Plugin => {
   let db = '';
@@ -28,7 +55,7 @@ const headers = (): Plugin => {
 };
 
 export default defineConfig({
-  plugins: [cloudflare(), headers()],
+  plugins: [cloudflare(), headers(), naming()],
   environments: {
     // Phones from roughly the last five years.
     client: { build: { target: ['chrome96', 'safari15', 'firefox95'] } },
