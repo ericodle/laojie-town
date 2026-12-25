@@ -91,6 +91,8 @@ export const key = (ms: number, pose: Partial<Pose>, smooth = true): Keyframe =>
 
 const THRUST_BACK = (ms: number) => key(ms, { face: 1, x: -3, y: 2, lean: 16, tilt: -8, la: 40, lf: 70, ra: 34, rf: 70, ll: 48, lk: -46, rl: 42, rk: -44, eyes: 0, mouth: 1 });
 const THRUST = (ms: number) => key(ms, { face: 1, x: 4, y: 3, lean: -20, tilt: 10, la: -46, lf: 96, ra: -52, rf: 96, ll: 14, lk: -74, rl: 8, rk: -72, eyes: 2, mouth: 2 });
+const DROP = (ms: number) => key(ms, { face: 1, x: -4, y: 5, lean: 28, tilt: -16, la: 34, lf: 20, ra: 28, rf: 20, ll: 88, lk: -86, rl: 84, rk: -84, eyes: 2, mouth: 1 });
+const POP = (ms: number) => key(ms, { face: 1, x: -5, y: 2, lean: 40, tilt: -22, la: 22, lf: 16, ra: 16, rf: 16, ll: 34, lk: 0, rl: 30, rk: 2, eyes: 2, mouth: 2 });
 
 export const BUILTIN_GESTURES: Gesture[] = [
   { name: 'Wave', emote: '👋', loop: false, frames: [
@@ -121,4 +123,7 @@ export const BUILTIN_GESTURES: Gesture[] = [
   // Hips drive forward while the knees bend to keep both feet planted: two quick, one held.
   { name: 'Pelvic Thrust', emote: '🕺', loop: true, frames: [
     THRUST_BACK(200), THRUST(150), THRUST_BACK(200), THRUST(150), THRUST_BACK(260), THRUST(420)] },
+  // Hands on knees, feet planted, hips doing all the work: three quick bounces and a big one.
+  { name: 'Twerk', emote: '🍑', loop: true, frames: [
+    DROP(110), POP(100), DROP(110), POP(100), DROP(110), POP(100), DROP(220), POP(180)] },
 ];
