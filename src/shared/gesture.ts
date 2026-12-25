@@ -89,6 +89,9 @@ export function mirrorPose(p: Pose): Pose {
 
 export const key = (ms: number, pose: Partial<Pose>, smooth = true): Keyframe => ({ ms, smooth, pose: { ...REST, ...pose } });
 
+const THRUST_BACK = (ms: number) => key(ms, { face: 1, x: -3, y: 2, lean: 16, tilt: -8, la: 40, lf: 70, ra: 34, rf: 70, ll: 48, lk: -46, rl: 42, rk: -44, eyes: 0, mouth: 1 });
+const THRUST = (ms: number) => key(ms, { face: 1, x: 4, y: 3, lean: -20, tilt: 10, la: -46, lf: 96, ra: -52, rf: 96, ll: 14, lk: -74, rl: 8, rk: -72, eyes: 2, mouth: 2 });
+
 export const BUILTIN_GESTURES: Gesture[] = [
   { name: 'Wave', emote: '👋', loop: false, frames: [
     key(200, {}), key(180, { ra: 150, rf: 10, eyes: 2, mouth: 1 }), key(180, { ra: 150, rf: 50, tilt: 6, eyes: 2, mouth: 1 }),
@@ -115,4 +118,7 @@ export const BUILTIN_GESTURES: Gesture[] = [
     key(900, { ra: 44, rf: -150, la: 30, lf: -100, tilt: 7, mouth: 3 }), key(900, { ra: 44, rf: -146, la: 30, lf: -100, tilt: 10, mouth: 3, eyes: 1 })] },
   { name: 'Photo!', emote: '📸', loop: false, frames: [
     key(180, {}), key(1400, { ra: 120, rf: -60, la: 50, lf: -110, tilt: 8, eyes: 4, mouth: 1, rl: 14 }), key(160, {})] },
+  // Hips drive forward while the knees bend to keep both feet planted: two quick, one held.
+  { name: 'Pelvic Thrust', emote: '🕺', loop: true, frames: [
+    THRUST_BACK(200), THRUST(150), THRUST_BACK(200), THRUST(150), THRUST_BACK(260), THRUST(420)] },
 ];
