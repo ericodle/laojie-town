@@ -6,13 +6,13 @@ import { cleanLook, type Look } from '../shared/look.ts';
 import { packPlace, readPlace, type Place } from '../shared/place.ts';
 import { remember, remembered } from './store.ts';
 
-type Config = { url: string; key: string; guests: boolean };
+type Config = { url: string; key: string };
 
 let config: Config;
 let auth: InstanceType<typeof AuthClient>;
 let db: PostgrestClient;
 
-export type Profile = { id: string; name: string; look: Look; fresh: boolean; admin: boolean; host: boolean; banned: boolean };
+export type Profile = { id: string; name: string; look: Look; fresh: boolean; host: boolean; banned: boolean };
 export type PlaceInfo = { id: string; name: string; description: string; published: boolean; home: boolean };
 export type PlaceDoc = PlaceInfo & { place: Place };
 export type SavedGesture = { id: string; mine: boolean; shared: boolean; gesture: Gesture };
@@ -47,8 +47,6 @@ export async function connect(onAuth: (event: string, session: Session | null) =
   auth.onAuthStateChange((event, session) => onAuth(event, session));
 }
 
-export const guestsAllowed = (): boolean => config.guests;
-
 export async function token(): Promise<string | null> {
   return (await auth.getSession()).data.session?.access_token ?? null;
 }
@@ -63,12 +61,11 @@ export async function signIn(email: string, password: string): Promise<void> {
 }
 
 /** Resolves to true when the account still needs its email confirmed. */
-export async function signUp(email: string, password: string, name: string): Promise<boolean> {
-  return !ok(await auth.signUp({ email, password, options: { data: { name }, emailRedirectTo: location.origin } })).session;
-}
-
-export async function signInGuest(name: string): Promise<void> {
-  ok(await auth.signInAnonymously({ options: { data: { name } } }));
+export async function signUp(email: string, password: string, name: string, invite: string): Promise<boolean> {
+  const { data, error } = await auth.signUp({ email, password, options: { data: { name, invite }, emailRedirectTo: location.origin } });
+  // The database turns away accounts without a matching invitation; the sign-in service only says that saving failed.
+  if (error) throw new Error(/database error/i.test(error.message) ? 'That code doesn’t match this email, or it has expired. Ask the host for a new invitation.' : error.message);
+  return !data.session;
 }
 
 export async function sendReset(email: string): Promise<void> {
@@ -83,8 +80,8 @@ export async function signOut(): Promise<void> {
   await auth.signOut({ scope: 'local' });
 }
 
-type ProfileRow = { id: string; name: string; look: unknown; is_admin: boolean; is_host: boolean; is_banned: boolean };
-const toProfile = (r: ProfileRow): Profile => ({ id: r.id, name: r.name, look: cleanLook(r.look), fresh: Object.keys(dict(r.look)).length === 0, admin: r.is_admin, host: r.is_host, banned: r.is_banned });
+type ProfileRow = { id: string; name: string; look: unknown; is_host: boolean; is_banned: boolean };
+const toProfile = (r: ProfileRow): Profile => ({ id: r.id, name: r.name, look: cleanLook(r.look), fresh: Object.keys(dict(r.look)).length === 0, host: r.is_host, banned: r.is_banned });
 
 export async function myProfile(id: string): Promise<Profile> {
   return toProfile(ok(await db.from('profiles').select('*').eq('id', id).single()) as ProfileRow);
@@ -98,12 +95,32 @@ export async function everyone(): Promise<Profile[]> {
   return (ok(await db.from('profiles').select('*').order('created_at', { ascending: false }).limit(200)) as ProfileRow[]).map(toProfile);
 }
 
-export async function moderate(person: string, host: boolean, banned: boolean): Promise<void> {
-  const { error } = await db.rpc('moderate', { person, host, banned });
+export async function ban(person: string, banned: boolean): Promise<void> {
+  const { error } = await db.rpc('ban', { person, banned });
   if (error) throw new Error(error.message);
-  // Rooms remember who people were when they walked in, so have every place look again.
-  const res = await fetch('/api/refresh', { method: 'POST', headers: { authorization: `Bearer ${await token()}`, 'content-type': 'application/json' }, body: JSON.stringify({ person }) });
-  if (!res.ok) throw new Error('Saved, but they may stay connected until they reload. Try again in a minute.');
+  if (!banned) return;
+  // They may be connected right now, in any place.
+  const res = await fetch('/api/evict', { method: 'POST', headers: { authorization: `Bearer ${await token()}`, 'content-type': 'application/json' }, body: JSON.stringify({ person }) });
+  if (!res.ok) throw new Error('Banned, but they may stay connected until they reload. Try again in a minute.');
+}
+
+export type Invite = { email: string; expires: Date };
+
+/** Invitations nobody has used yet. */
+export async function openInvites(): Promise<Invite[]> {
+  const rows = ok(await db.from('invites').select('email,expires_at').is('accepted_at', null).order('created_at', { ascending: false })) as { email: string; expires_at: string }[];
+  return rows.map((r) => ({ email: r.email, expires: new Date(r.expires_at) }));
+}
+
+/** Creates or replaces an invitation and returns its code, which can't be looked up again. */
+export async function invite(email: string): Promise<string> {
+  const { data, error } = await db.rpc('invite', { email });
+  if (error) throw new Error(/check constraint/.test(error.message) ? 'That doesn’t look like an email address.' : error.message);
+  return data as string;
+}
+
+export async function cancelInvite(email: string): Promise<void> {
+  ok(await db.from('invites').delete().eq('email', email).select('email').single());
 }
 
 type PlaceRow = { id: string; name: string; description: string; is_published: boolean; is_home: boolean; data?: unknown };

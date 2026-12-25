@@ -13,7 +13,6 @@ export default defineConfig(({ mode }) => {
       env: {
         SUPABASE_URL: bindings.text<string>(t.supabaseUrl),
         SUPABASE_PUBLISHABLE_KEY: bindings.text<string>(t.supabasePublishableKey),
-        ALLOW_GUESTS: bindings.text<string>(String(t.guests)),
         MAX_PLAYERS: bindings.text<string>(String(t.maxPlayers)),
         // Per address, which a whole household may share. Each entry costs a database call, so strangers can't be allowed to make thousands.
         DOOR: bindings.rateLimit({ namespace: '7301', simple: { limit: 240, period: 60 } }),

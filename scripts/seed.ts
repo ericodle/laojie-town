@@ -29,17 +29,19 @@ async function must(what: string, res: Response): Promise<Response> {
   return res;
 }
 
-async function account(role: 'host' | 'player', name: string): Promise<string> {
+async function account(role: 'host' | 'player', name: string, invite: string): Promise<string> {
   const login = { email: `${role}@example.com`, password: PASSWORD };
-  const made = await call('/auth/v1/signup', { ...login, data: { name } });
-  const { access_token: token, user } = (await (await must(`Signing in ${login.email}`, made.ok ? made : await call('/auth/v1/token?grant_type=password', login))).json()) as { access_token: string; user: { id: string } };
+  const old = await call('/auth/v1/token?grant_type=password', login);
+  const { access_token: token, user } = (await (await must(`Signing in ${login.email}`, old.ok ? old : await call('/auth/v1/signup', { ...login, data: { name, invite } }))).json()) as { access_token: string; user: { id: string } };
   await must('Dressing the character', await call(`/rest/v1/profiles?id=eq.${user.id}&look=eq.{}`, { look: looks[role] }, token, 'PATCH'));
   return token;
 }
 
-const token = await account('host', 'Host');
-await account('player', 'Player');
-execFileSync('node', [fileURLToPath(new URL('admin.ts', import.meta.url)), '--local'], { stdio: 'inherit' });
+const named = execFileSync('node', [fileURLToPath(new URL('deploy.ts', import.meta.url)), '--local'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] });
+const token = await account('host', 'Host', /Code: +(\S+)/.exec(named)?.[1] ?? '');
+// Fails harmlessly when the player already exists; signing in works then.
+const invite = await call('/rest/v1/rpc/invite', { email: 'player@example.com' }, token);
+await account('player', 'Player', invite.ok ? ((await invite.json()) as string) : '');
 
 const count = execFileSync('psql', [DB, '-qAtc', 'select count(*) from places'], { encoding: 'utf8' }).trim();
 if (count === '0') {

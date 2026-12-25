@@ -5,10 +5,9 @@ import { isHeld, isRide, parseSpot } from '../src/shared/interact.ts';
 import { cleanLook } from '../src/shared/look.ts';
 import { SIZE } from '../src/shared/place.ts';
 import { TILE } from '../src/shared/catalog.ts';
-import { CLOSE, REFRESH, HISTORY, MAX_CHAT, PING, PONG, type Admission, type ChatLine, type Player, type ServerMsg } from '../src/shared/protocol.ts';
+import { CLOSE, HISTORY, MAX_CHAT, PING, PONG, type Admission, type ChatLine, type Player, type ServerMsg } from '../src/shared/protocol.ts';
 
 const PROTOCOL = 'laojie';
-const ADMIN = 'admin';
 const MAX_POS = SIZE.max * TILE;
 const MAX_MESSAGE = 8192;
 const KEEP_CHAT = 200;
@@ -22,15 +21,15 @@ export default {
     if (url.pathname === '/api/config') {
       const ready = !env.SUPABASE_URL.includes('YOUR-PROJECT');
       return Response.json(
-        ready ? { url: env.SUPABASE_URL, key: env.SUPABASE_PUBLISHABLE_KEY, guests: env.ALLOW_GUESTS === 'true' } : { error: 'unconfigured' },
+        ready ? { url: env.SUPABASE_URL, key: env.SUPABASE_PUBLISHABLE_KEY } : { error: 'unconfigured' },
         { status: ready ? 200 : 503, headers: SECURE },
       );
     }
     const ws = url.pathname.startsWith('/ws/');
-    if (!ws && !(url.pathname === '/api/refresh' && request.method === 'POST')) return Response.json({ error: 'not found' }, { status: 404, headers: SECURE });
-    const { success } = await env.DOOR.limit({ key: `${ws ? 'enter' : 'refresh'}:${request.headers.get('cf-connecting-ip') ?? 'local'}` });
+    if (!ws && !(url.pathname === '/api/evict' && request.method === 'POST')) return Response.json({ error: 'not found' }, { status: 404, headers: SECURE });
+    const { success } = await env.DOOR.limit({ key: `${ws ? 'enter' : 'evict'}:${request.headers.get('cf-connecting-ip') ?? 'local'}` });
     if (!success) return Response.json({ error: 'slow down' }, { status: 429, headers: SECURE });
-    return ws ? enter(request, env, ctx, url) : refresh(request, env, ctx);
+    return ws ? enter(request, env, ctx, url) : evict(request, env, ctx);
   },
 } satisfies ExportedHandler<Env>;
 
@@ -38,8 +37,8 @@ export default {
 const ask = (env: Env, token: string, path: string, init: RequestInit = {}): Promise<Response> =>
   fetch(`${env.SUPABASE_URL}/rest/v1/${path}`, { ...init, headers: { apikey: env.SUPABASE_PUBLISHABLE_KEY, authorization: `Bearer ${token}`, 'content-type': 'application/json' } });
 
-/** After a ban or a role change, makes every place drop what it remembers about someone. */
-async function refresh(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+/** After a ban, closes that person's connections in every place. */
+async function evict(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
   const token = request.headers.get('authorization')?.replace(/^Bearer /, '') ?? '';
   const raw = Number(request.headers.get('content-length') ?? Infinity) <= 200 ? await request.json().catch(() => null) : null;
   const person = uuid(dict(raw).person);
@@ -49,8 +48,8 @@ async function refresh(request: Request, env: Env, ctx: ExecutionContext): Promi
   // What happens to them comes from the database, never from the request.
   const [who, places] = await Promise.all([ask(env, token, `profiles?id=eq.${person}&select=is_banned`), ask(env, token, 'places?select=id')]);
   if (!who.ok || !places.ok) return Response.json({ error: 'database unavailable' }, { status: 502, headers: SECURE });
-  const banned = dict(((await who.json()) as unknown[])[0]).is_banned !== false;
-  await Promise.all(((await places.json()) as { id: string }[]).map((p) => ctx.exports.Room.getByName(p.id).refresh(person, banned)));
+  const banned = dict(((await who.json()) as unknown[])[0]).is_banned === true;
+  if (banned) await Promise.all(((await places.json()) as { id: string }[]).map((p) => ctx.exports.Room.getByName(p.id).evict(person)));
   return new Response(null, { status: 204, headers: SECURE });
 }
 
@@ -84,7 +83,7 @@ async function enter(request: Request, env: Env, ctx: ExecutionContext, url: URL
   if (!id) return refuse(CLOSE.denied, 'Not allowed in');
 
   const admission: Admission = {
-    id, name: text(who.name, 20) || 'Traveler', host: who.host === true, admin: who.admin === true, look: cleanLook(who.look),
+    id, name: text(who.name, 20) || 'Traveler', host: who.host === true, look: cleanLook(who.look),
     x: int(Number(url.searchParams.get('x')), 0, MAX_POS, 0), y: int(Number(url.searchParams.get('y')), 0, MAX_POS, 0),
   };
   const headers = new Headers({ upgrade: 'websocket', 'x-admission': encodeURIComponent(JSON.stringify(admission)) });
@@ -117,18 +116,16 @@ export class Room extends DurableObject<Env> {
     for (const ws of this.ctx.getWebSockets(who.id)) ws.close(CLOSE.replaced, 'Opened somewhere else');
 
     const { 0: client, 1: server } = new WebSocketPair();
-    const { admin, ...known } = who;
-    const player: Player = { ...known, dx: 0, dy: 0, f: 0, c: 0, gesture: null, spot: null };
-    this.ctx.acceptWebSocket(server, admin ? [who.id, ADMIN] : [who.id]);
+    const player: Player = { ...who, dx: 0, dy: 0, f: 0, c: 0, gesture: null, spot: null };
+    this.ctx.acceptWebSocket(server, [who.id]);
     server.serializeAttachment(player);
     this.#send(server, { t: 'welcome', you: who.id, players: others, chat: this.#history() });
     this.#broadcast({ t: 'join', player }, who.id);
     return new Response(null, { status: 101, webSocket: client, headers: { 'sec-websocket-protocol': PROTOCOL } });
   }
 
-  /** Someone's standing changed: the banned are shown out, anyone else reconnects with their new role. */
-  refresh(id: string, banned: boolean): void {
-    for (const ws of this.ctx.getWebSockets(id)) ws.close(banned ? CLOSE.kicked : REFRESH, banned ? 'The host asked you to leave' : 'Your role changed');
+  evict(id: string): void {
+    for (const ws of this.ctx.getWebSockets(id)) ws.close(CLOSE.kicked, 'The host asked you to leave');
   }
 
   webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer): void {
@@ -191,7 +188,7 @@ export class Room extends DurableObject<Env> {
       }
       case 'kick': {
         const id = uuid(msg.id);
-        if (me.host && id && id !== me.id) for (const other of this.ctx.getWebSockets(id)) if (!this.ctx.getTags(other).includes(ADMIN)) other.close(CLOSE.kicked, 'The host asked you to leave');
+        if (me.host && id && id !== me.id) this.evict(id);
         return;
       }
       case 'updated':

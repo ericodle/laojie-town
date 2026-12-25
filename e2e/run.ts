@@ -8,7 +8,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { chromium, devices, type BrowserContext, type Page } from 'playwright';
-import { local } from '../town.config.ts';
+import { local, town } from '../town.config.ts';
 
 const PORT = 4199;
 const BASE = `http://localhost:${PORT}`;
@@ -27,12 +27,19 @@ async function until(what: string, test: () => boolean | Promise<boolean>, ms = 
   }
 }
 
+/** Tries to create an account directly, the way a script would. */
+const signUp = (email: string | undefined, invite?: string, name = 'Sneaky') => fetch(`${local.supabaseUrl}/auth/v1/signup`, { method: 'POST', headers: { apikey: local.supabasePublishableKey, 'content-type': 'application/json' }, body: JSON.stringify({ ...(email && { email, password: 'correct horse battery' }), data: { name, invite } }) });
+let guests = 0;
+/** Writes an invitation straight into the database and returns its address and code. */
+const invited = () => { const email = `friend-${++guests}-${run}@example.com`; sql(`insert into invites (email, code_hash) values ('${email}', hash_code('FRIEND2345'))`); return { email, code: 'friend 2345' }; };
+
 /** A player made of nothing but network calls, for checking what others actually receive. */
 type Msg = { t: string; [k: string]: any };
 async function bot(name: string) {
-  const res = await fetch(`${local.supabaseUrl}/auth/v1/signup`, { method: 'POST', headers: { apikey: local.supabasePublishableKey, 'content-type': 'application/json' }, body: JSON.stringify({ data: { name } }) });
+  const { email, code } = invited();
+  const res = await signUp(email, code, name);
   const { access_token: token, user } = (await res.json()) as { access_token: string; user: { id: string } };
-  assert.ok(token, 'anonymous sign-in works');
+  assert.ok(token, 'an invited sign-up works');
   const rest = (path: string, init: RequestInit = {}) => fetch(`${local.supabaseUrl}/rest/v1/${path}`, { ...init, headers: { apikey: local.supabasePublishableKey, authorization: `Bearer ${token}`, 'content-type': 'application/json', prefer: 'return=representation', ...init.headers } });
   const enter = async (place: string, jwt = token) => {
     const got: Msg[] = [];
@@ -67,16 +74,28 @@ try {
   const csp = (await head()).get('content-security-policy') ?? '';
   assert.ok(csp.includes(`connect-src 'self' ${local.supabaseUrl};`), 'the page may only talk to its own database');
 
-  sql(`select set_admin('MEI-${run}@example.com')`);
-  step('the configured admin signs up, designs a character, and builds the starter town');
+  assert.equal(((await (await fetch(`${BASE}/manifest.webmanifest`)).json()) as { name: string }).name, town.name);
+
+  step('nobody gets in without an invitation');
+  const { code: hostCode } = JSON.parse(sql(`select set_host('MEI-${run}@example.com')`)) as { code: string };
+  assert.match(hostCode, /^[A-HJ-NP-Z2-9]{5}-[A-HJ-NP-Z2-9]{5}$/);
+  const hostEmail = `mei-${run}@example.com`;
+  assert.ok((await signUp(undefined)).status >= 400, 'no guests');
+  assert.ok((await signUp(`stranger-${run}@example.com`)).status >= 400, 'no code');
+  assert.ok((await signUp(`stranger-${run}@example.com`, hostCode)).status >= 400, 'someone else’s code');
+  assert.ok((await signUp(hostEmail, 'AAAAA-AAAAA')).status >= 400, 'the host’s address with a wrong code');
+  assert.equal(sql('select count(*) from auth.users'), '0');
+
+  step('the configured host signs up, designs a character, and builds the starter town');
   const desk = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   const host = await desk.newPage();
   watch(host, 'host');
-  await host.goto(BASE);
-  await host.getByRole('button', { name: 'Create an account' }).click();
+  await host.goto(`${BASE}/#invite=${hostCode}&email=${encodeURIComponent(hostEmail)}`);
+  await host.getByText('You’re invited!').waitFor();
+  assert.equal(new URL(host.url()).hash, '', 'the code leaves the address bar');
   await shot(host, '01-sign-up');
   await host.getByLabel('Name').fill('Mei');
-  await host.getByLabel('Email').fill(`mei-${run}@example.com`);
+  assert.equal(await host.getByLabel('Email').inputValue(), hostEmail);
   await host.getByLabel('Password').fill('correct horse battery');
   await host.getByRole('button', { name: 'Create account', exact: true }).click();
   await host.getByRole('tab', { name: 'Hair' }).click();
@@ -204,8 +223,8 @@ try {
     assert.deepEqual(await (await ming.rest(`places?id=eq.${street}`, { method: 'PATCH', body: JSON.stringify({ name: 'hacked' }) })).json(), []);
     assert.deepEqual(await (await ming.rest(`places?id=eq.${street}`, { method: 'DELETE' })).json(), []);
     assert.ok((await ming.rest('rpc/set_home', { method: 'POST', body: JSON.stringify({ place: street }) })).status >= 400);
-    assert.ok((await ming.rest('rpc/moderate', { method: 'POST', body: JSON.stringify({ person: ming.id, host: true, banned: false }) })).status >= 400);
-    assert.ok((await ming.rest('rpc/set_admin', { method: 'POST', body: JSON.stringify({ email: 'a@b.c' }) })).status >= 400);
+    assert.ok((await ming.rest('rpc/ban', { method: 'POST', body: JSON.stringify({ person: welcome.players[0].id, banned: true }) })).status >= 400);
+    assert.ok((await ming.rest('rpc/set_host', { method: 'POST', body: JSON.stringify({ email: 'a@b.c' }) })).status >= 400);
     assert.ok((await ming.rest('gestures', { method: 'POST', body: JSON.stringify({ data: {}, owner: welcome.players[0].id }) })).status >= 400);
     assert.ok((await fetch(`${local.supabaseUrl}/rest/v1/places`, { headers: { apikey: local.supabasePublishableKey } })).status >= 400);
     const [h, p, s] = ming.token.split('.');
@@ -263,15 +282,23 @@ try {
     await host.getByRole('button', { name: 'Close builder' }).click();
   };
   const visiting = async () => {
-    step('a guest on a phone walks in, walks with a thumb, and changes places');
+    step('a friend on a phone moves in, walks with a thumb, and changes places');
     phone = await browser.newContext({ ...devices['Pixel 5'] });
     guest = await phone.newPage();
     watch(guest, 'guest');
+    const friend = invited();
     await guest.goto(BASE);
-    await guest.getByRole('button', { name: 'Visit as a guest' }).click();
+    await guest.getByRole('button', { name: 'I have an invitation' }).click();
+    await guest.getByLabel('Email').fill(friend.email);
+    await guest.getByLabel('Invitation code').fill('wrong');
+    await guest.getByLabel('Password').fill('correct horse battery');
     await shot(guest, '11-phone-guest');
     await guest.getByLabel('Name').fill('阿公');
-    await guest.getByRole('button', { name: 'Walk in as a guest' }).click();
+    await guest.getByRole('button', { name: 'Create account', exact: true }).click();
+    await guest.getByText('That code doesn’t match').waitFor();
+    errors.splice(0, errors.length, ...errors.filter((e) => !/status of 500/.test(e)));
+    await guest.getByLabel('Invitation code').fill(friend.code);
+    await guest.getByRole('button', { name: 'Create account', exact: true }).click();
     await guest.getByRole('button', { name: 'Surprise me' }).waitFor();
     await guest.getByRole('tab', { name: 'Hair' }).click();
     await guest.getByRole('button', { name: 'Hairstyle: Bun', exact: true }).click();
@@ -305,31 +332,44 @@ try {
   };
   await Promise.all([probe(), hosting(), visiting()]);
 
-  step('there is one admin, and hosts can’t touch the role');
-  const helper = await bot('Helper');
-  sql(`update profiles set is_host = true where id = '${helper.id}'`);
+  step('there is one host, and only the host invites people');
   const mei = welcome.players[0].id as string;
-  const order = (person: string, asHost: boolean, banned: boolean) => helper.rest('rpc/moderate', { method: 'POST', body: JSON.stringify({ person, host: asHost, banned }) });
-  assert.ok((await order(mei, false, true)).status >= 400, 'a host cannot ban the admin');
-  assert.ok((await order(ming.id, true, false)).status >= 400, 'a host cannot appoint hosts');
-  assert.ok((await order(ming.id, false, false)).status < 300, 'a host can manage players');
-  assert.ok((await helper.rest('rpc/claim_admin', { method: 'POST', body: '{}' })).status >= 400);
-  assert.ok((await helper.rest('town')).status >= 400, 'the admin email is not readable');
-  assert.equal(sql('select count(*) from profiles where is_admin'), '1');
-
-  const helping = await helper.enter(street);
-  helping.send({ t: 'kick', id: mei });
-  await helping.wait('the room to answer', (x) => x.t === 'welcome');
-  await new Promise((r) => setTimeout(r, 300));
-  assert.equal(await host.getByRole('button', { name: /People here/ }).count(), 1, 'a host cannot ask the admin to leave');
-  const refresh = (token: string, person: string) => fetch(`${BASE}/api/refresh`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ person }) });
-  assert.equal((await refresh(ming.token, helper.id)).status, 403, 'players cannot disconnect people');
-  assert.equal((await refresh('nonsense', helper.id)).status, 400);
+  assert.equal(sql('select count(*) from profiles where is_host'), '1');
+  assert.throws(() => execFileSync('psql', [DB, '-qc', `update profiles set is_host = true where id = '${ming.id}'`], { stdio: 'pipe' }), 'a second host is impossible');
+  const post = (path: string, body: object) => ming.rest(path, { method: 'POST', body: JSON.stringify(body) });
+  assert.ok((await post('rpc/invite', { email: 'x@example.com' })).status >= 400);
+  assert.ok((await post('rpc/issue_invite', { email: 'x@example.com' })).status >= 400);
+  assert.ok((await post('invites', { email: 'x@example.com', code_hash: 'x' })).status >= 400);
+  assert.deepEqual(await (await ming.rest('invites?select=email')).json(), []);
+  assert.ok((await ming.rest('town')).status >= 400, 'the host’s address is not readable');
+  assert.ok((await fetch(`${local.supabaseUrl}/auth/v1/user`, { method: 'PUT', headers: { apikey: local.supabasePublishableKey, authorization: `Bearer ${ming.token}`, 'content-type': 'application/json' }, body: JSON.stringify({ email: `other-${run}@example.com` }) })).status >= 400 || sql(`select count(*) from auth.users where email = 'other-${run}@example.com'`) === '0', 'addresses are fixed');
+  const evict = (token: string, person: string) => fetch(`${BASE}/api/evict`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ person }) });
+  assert.equal((await evict(ming.token, mei)).status, 403, 'players cannot disconnect people');
+  assert.equal((await evict('nonsense', mei)).status, 400);
   assert.equal((await ming.enter(street, 'nonsense')).got.length, 0, 'a malformed token gets nothing');
+
   await host.getByRole('button', { name: 'Menu' }).click();
-  await host.getByRole('button', { name: 'Residents' }).click();
-  await host.locator('.list li', { hasText: 'Helper' }).first().getByRole('button', { name: 'Remove as host' }).click();
-  await until('a demoted host to lose their old connection', () => helping.closed() === 4005);
+  await host.getByRole('button', { name: 'Residents and invitations' }).click();
+  const auntie = `auntie-${run}@example.com`;
+  await host.getByLabel('Invite someone by email').fill(auntie.toUpperCase());
+  await host.getByRole('button', { name: 'Invite', exact: true }).click();
+  const code = await host.locator('.invitation .code').innerText();
+  const mail = decodeURIComponent((await host.getByRole('link', { name: 'Email it' }).getAttribute('href')) ?? '');
+  assert.ok(mail.startsWith(`mailto:${auntie}?`) && mail.includes(`${BASE}/#invite=${code}`) && mail.includes(town.name), mail);
+  await host.waitForTimeout(300);
+  await shot(host, '21-invite');
+  assert.ok((await signUp(`uncle-${run}@example.com`, code)).status >= 400, 'an invitation is for one address');
+  assert.equal((await signUp(auntie, code.toLowerCase().replace('-', ' '), 'Auntie')).status, 200);
+  assert.ok((await signUp(auntie, code)).status >= 400, 'and works once');
+  await host.getByLabel('Invite someone by email').fill(`late-${run}@example.com`);
+  await host.getByRole('button', { name: 'Invite', exact: true }).click();
+  await until('the next code', async () => (await host.locator('.invitation .code').innerText()) !== code);
+  const lateCode = await host.locator('.invitation .code').innerText();
+  sql(`update invites set expires_at = now() where email = 'late-${run}@example.com'`);
+  assert.ok((await signUp(`late-${run}@example.com`, lateCode)).status >= 400, 'and expires');
+  await host.getByRole('button', { name: 'Done' }).click();
+  await host.locator('.list li', { hasText: `late-${run}` }).getByRole('button', { name: 'Cancel' }).click();
+  await until('the invitation to be withdrawn', () => sql(`select count(*) from invites where email = 'late-${run}@example.com'`) === '0');
   await host.getByRole('button', { name: 'Close Residents' }).click();
 
   step('a flood of messages ends the connection');
@@ -343,7 +383,7 @@ try {
   const elsewhere = await ming.enter(inn);
   elsewhere.send({ t: 'move', x: 100, y: 100, dx: 0, dy: 0, f: 0 });
   await host.getByRole('button', { name: 'Menu' }).click();
-  await host.getByRole('button', { name: 'Residents' }).click();
+  await host.getByRole('button', { name: 'Residents and invitations' }).click();
   await host.locator('.list li', { hasText: 'Ming' }).first().getByRole('button', { name: 'Ban', exact: true }).click();
   await until('the bot to be removed', () => m.closed() === 4002);
   await until('the ban to reach the other place too', () => elsewhere.closed() === 4002);
@@ -363,8 +403,8 @@ try {
 
   assert.deepEqual(errors, [], 'no browser errors');
   
-  sql("select set_admin('nobody@example.com')");
-  assert.equal(sql(`select is_admin or is_host from profiles where id = '${mei}'`), 'f', 'changing the config hands the town over');
+  sql("select set_host('nobody@example.com')");
+  assert.equal(sql('select count(*) from profiles where is_host'), '0', 'changing the settings hands the town over');
   console.log('All good.');
 } finally {
   await browser.close();

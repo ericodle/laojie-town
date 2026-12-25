@@ -38,24 +38,54 @@ export function Places({ places, here, host, reload, onGo, onEdit, onClose }: { 
   );
 }
 
-export function Residents({ me, admin, onClose }: { me: string; admin: boolean; onClose: () => void }) {
+function Invitation({ email, code, onDone }: { email: string; code: string; onDone: () => void }) {
+  const [copied, setCopied] = useState(false);
+  const link = `${location.origin}/#${new URLSearchParams({ invite: code, email })}`;
+  const words = `You’re invited to ${__TOWN__}, a little pixel old street where we can walk around, play, and chat together.\n\nOpen this link to move in:\n${link}\n\nIf it asks, your invitation code is ${code}. It works once, for this email address, for the next 14 days.`;
+  return (
+    <div class="invitation" role="status">
+      <p>The invitation for <b>{email}</b> is ready. Send it now: the code can’t be shown again.</p>
+      <p class="code">{code}</p>
+      <div class="row">
+        <a class="button primary" href={`mailto:${encodeURIComponent(email)}?subject=${encodeURIComponent(`Come visit ${__TOWN__}!`)}&body=${encodeURIComponent(words)}`}>Email it</a>
+        <button onClick={() => void navigator.clipboard.writeText(words).then(() => setCopied(true))}>{copied ? 'Copied' : 'Copy message'}</button>
+        <button class="quiet" onClick={onDone}>Done</button>
+      </div>
+    </div>
+  );
+}
+
+export function Residents({ me, onClose }: { me: string; onClose: () => void }) {
   const [people, setPeople] = useState<Profile[] | null>(null);
+  const [open, setOpen] = useState<api.Invite[]>([]);
+  const [email, setEmail] = useState('');
+  const [fresh, setFresh] = useState<{ email: string; code: string } | null>(null);
   const task = useTask();
-  const load = async () => setPeople(await api.everyone());
+  const load = async () => { const [p, i] = await Promise.all([api.everyone(), api.openInvites()]); setPeople(p); setOpen(i); };
   useEffect(() => { void task.run(load); }, []);
-  const set = (p: Profile, host: boolean, banned: boolean) => task.run(async () => { await api.moderate(p.id, host, banned); await load(); });
+  const invite = (to: string) => task.run(async () => { setFresh({ email: to, code: await api.invite(to) }); setEmail(''); await load(); });
   return (
     <Sheet title="Residents" onClose={onClose}>
+      <form class="row" onSubmit={(e) => { e.preventDefault(); void invite(email.trim().toLowerCase()); }}>
+        <label class="grow">Invite someone by email<input required type="email" value={email} autocomplete="off" onInput={(e) => setEmail(e.currentTarget.value)} /></label>
+        <button class="primary" disabled={task.busy}>Invite</button>
+      </form>
       <Problem text={task.error} />
-      <p class="hint">{admin ? 'Hosts help you build places and keep the peace. Only you can appoint them.' : 'Only the admin can appoint hosts.'} Banned accounts can’t enter town.</p>
+      {fresh && <Invitation key={fresh.code} {...fresh} onDone={() => setFresh(null)} />}
       <ul class="list">
+        {open.filter((i) => i.email !== fresh?.email).map((i) => (
+          <li key={i.email}>
+            <div><b>{i.email}</b><span class="tag">{i.expires.getTime() < Date.now() ? 'Expired' : 'Invited'}</span></div>
+            <span class="row">
+              <button disabled={task.busy} onClick={() => void invite(i.email)}>New code</button>
+              <button disabled={task.busy} onClick={() => task.run(async () => { await api.cancelInvite(i.email); await load(); })}>Cancel</button>
+            </span>
+          </li>
+        ))}
         {people?.map((p) => (
           <li key={p.id}>
-            <div><b>{p.name}</b>{p.host && <span class="tag">{p.admin ? 'Admin' : 'Host'}</span>}{p.banned && <span class="tag">Banned</span>}</div>
-            {p.id !== me && !p.admin && (admin || !p.host) && <span class="row">
-              {admin && !p.banned && <button disabled={task.busy} onClick={() => { if (p.host || confirm(`Make ${p.name} a host? They will be able to edit and delete places.`)) void set(p, !p.host, false); }}>{p.host ? 'Remove as host' : 'Make host'}</button>}
-              <button disabled={task.busy} onClick={() => { if (p.banned || confirm(`Ban ${p.name} from town?`)) void set(p, false, !p.banned); }}>{p.banned ? 'Unban' : 'Ban'}</button>
-            </span>}
+            <div><b>{p.name}</b>{p.host && <span class="tag">Host</span>}{p.banned && <span class="tag">Banned</span>}</div>
+            {p.id !== me && <span class="row"><button disabled={task.busy} onClick={() => { if (p.banned || confirm(`Ban ${p.name} from town?`)) void task.run(async () => { await api.ban(p.id, !p.banned); await load(); }); }}>{p.banned ? 'Unban' : 'Ban'}</button></span>}
           </li>
         ))}
       </ul>

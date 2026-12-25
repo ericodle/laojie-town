@@ -190,14 +190,14 @@ export function World({ profile, onProfile }: { profile: Profile; onProfile: (p:
           <button onClick={() => setPanel('wardrobe')}>Your character</button>
           <button onClick={() => setPanel('studio')}>Gesture studio</button>
           {profile.host && here && <button onClick={() => { close(); void api.loadPlace(here.id).then((d) => d && setEditing(d), (e) => say(api.problem(e))); }}>Edit this place</button>}
-          {profile.host && <button onClick={() => setPanel('residents')}>Residents</button>}
+          {profile.host && <button onClick={() => setPanel('residents')}>Residents and invitations</button>}
           <button onClick={() => void api.signOut()}>Sign out</button>
         </div>
         <p class="hint">Walk with WASD or the arrow keys, hold the mouse, or drag a thumb anywhere. Hold Ctrl or Shift, or push your thumb gently, to sneak. Press E or tap the red button to use what’s beside you. Press Enter to chat. Tap someone to see their card.</p>
         <p class="hint">To install the town as an app, choose “Install” or “Add to Home Screen” in your browser’s menu.</p>
       </Sheet>}
       {panel === 'places' && places && <Places places={places} here={here?.id ?? null} host={profile.host} reload={loadPlaces} onGo={(id) => void go(id, null)} onEdit={(d) => { close(); setEditing(d); }} onClose={close} />}
-      {panel === 'residents' && <Residents me={profile.id} admin={profile.admin} onClose={close} />}
+      {panel === 'residents' && <Residents me={profile.id} onClose={close} />}
       {panel === 'wardrobe' && <Wardrobe profile={profile} onClose={close} onSaved={(name, look) => { close(); onProfile({ ...profile, name, look }); }} />}
       {panel === 'studio' && <Studio look={profile.look} saved={gestures} host={profile.host} reload={loadGestures} onClose={close} />}
       {editing && <Builder doc={editing} places={places ?? []} onClose={() => setEditing(null)} onSaved={(d) => {

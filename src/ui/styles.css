@@ -176,3 +176,8 @@ details summary { cursor: pointer; font-weight: 600; min-height: 40px; display: 
   .toast, .sheet { animation: arrive .16s steps(4); }
   @keyframes arrive { from { opacity: 0; } }
 }
+
+a.button { display: inline-flex; align-items: center; font-weight: 600; min-height: 40px; margin: 3px; padding: 6px 12px; text-decoration: none; color: #fff; background: var(--red); box-shadow: 0 -3px var(--ink), 0 3px var(--ink), -3px 0 var(--ink), 3px 0 var(--ink), inset 0 -3px #8f2823; }
+.grow { flex: 1 1 220px; }
+.invitation { margin: 14px 3px; padding: 12px 14px; background: #fffdf7; box-shadow: 0 0 0 3px var(--gold); }
+.invitation .code { font-size: 1.5rem; font-weight: 700; letter-spacing: .08em; user-select: all; }

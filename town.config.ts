@@ -17,9 +17,7 @@ export const town = {
   supabaseUrl: process.env.TOWN_SUPABASE_URL ?? 'https://YOUR-PROJECT.supabase.co',
   supabasePublishableKey: process.env.TOWN_SUPABASE_KEY ?? 'YOUR-PUBLISHABLE-KEY',
   /** The one person in charge: the email you sign in with. Applied by `npm run deploy`. */
-  admin: process.env.TOWN_ADMIN ?? 'you@example.com',
-  /** Let people look around without making an account. Also enable anonymous sign-ins in Supabase. */
-  guests: true,
+  host: process.env.TOWN_HOST ?? 'you@example.com',
   /** Most people allowed in one place at a time. Hosts can always get in. */
   maxPlayers: 60,
 };
@@ -27,7 +25,7 @@ export const town = {
 /** Used by `npm run dev`. These are the fixed defaults of every local Supabase, not secrets. */
 export const local: typeof town = {
   ...town,
-  admin: 'host@example.com',
+  host: 'host@example.com',
   supabaseUrl: process.env.LAOJIE_LOCAL_SUPABASE ?? 'http://127.0.0.1:54321',
   supabasePublishableKey: 'sb_publishable_ACJWlzQHlZjBrEguHvfOxg_3BJgxAaH',
 };
