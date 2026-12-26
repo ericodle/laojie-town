@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { chromium, devices, type BrowserContext, type Page } from 'playwright';
 import { local, town } from '../town.config.ts';
+import { fromBase64, jpegSize, makeKeys, seal, unseal } from '../src/lib/seal.ts';
 import type { Match } from '../src/shared/boards.ts';
 import { RIDDLES } from '../worker/games.ts';
 
@@ -738,6 +739,92 @@ try {
   await shot(host, '59-new-hall');
   await host.getByRole('button', { name: 'Close builder' }).click();
   await host.locator('.builder').waitFor({ state: 'detached' });
+
+  step('photos: sealed on the way, seen once for ten seconds, and never kept');
+  /** A photo as a camera might make it: large, with a location hidden inside. */
+  const picture = async (w: number, h: number) => {
+    const b64 = await host.evaluate(([cw, ch]) => { const c = document.createElement('canvas'); c.width = cw; c.height = ch; const g = c.getContext('2d')!; g.fillStyle = '#3f8f78'; g.fillRect(0, 0, cw, ch); g.fillStyle = '#f6c945'; g.beginPath(); g.arc(cw / 2, ch / 2, ch / 3, 0, 7); g.fill(); return c.toDataURL('image/jpeg', 0.9).split(',')[1]; }, [w, h]);
+    const raw = Buffer.from(b64, 'base64'), note = Buffer.from('Exif\0\0GPS 25.0330N 121.5654E');
+    return Buffer.concat([raw.subarray(0, 2), Buffer.from([0xff, 0xe1, 0, note.length + 2]), note, raw.subarray(2)]);
+  };
+  const viewerOf = (p: Page) => p.getByRole('dialog', { name: 'Photo from Ming' });
+  const lens = await ming.enter(dojo), blind = await (await bot('Old page')).enter(dojo);
+  const ring1 = await makeKeys();
+  lens.send({ t: 'photo', go: 'key', key: ring1.pub });
+  await host.getByRole('button', { name: 'People here: 3' }).waitFor();
+  await host.locator('input[type=file]').setInputFiles({ name: 'me.jpg', mimeType: 'image/jpeg', buffer: await picture(3000, 2000) });
+  await host.getByRole('dialog', { name: 'Share a photo' }).waitFor();
+  await until('the preview', () => host.evaluate(() => document.querySelector<HTMLCanvasElement>('.sheet .photo')!.width === 1280));
+  await host.waitForTimeout(300);
+  await shot(host, '70-share');
+  await host.getByRole('button', { name: 'Share', exact: true }).click();
+  await lens.wait('the sealed photo', (x) => x.t === 'photo' && x.go === 'shared');
+  await host.getByRole('list', { name: 'Chat' }).getByText('shared a photo with 1 person').waitFor();
+  const parcel = lens.got.find((x) => x.go === 'shared')! as any;
+  assert.notDeepEqual([...fromBase64(parcel.data).slice(0, 2)], [0xff, 0xd8], 'the room only ever holds scrambled data');
+  const clear = Buffer.from(await unseal(parcel, ring1, dojo, ming.id));
+  assert.deepEqual(jpegSize(clear), { w: 1280, h: 853 });
+  assert.ok(!clear.includes('GPS') && !clear.includes('Exif'), 'where it was taken stays behind');
+  assert.equal(blind.got.some((x) => x.t === 'photo'), false, 'pages without a key are left out');
+
+  // The other way: the host opens one from Ming.
+  const post2 = async (bytes: Buffer) => {
+    const had = lens.got.filter((x) => x.go === 'keys').length;
+    lens.send({ t: 'photo', go: 'who' });
+    await until('who is here', () => lens.got.filter((x) => x.go === 'keys').length > had);
+    const keys = lens.got.filter((x) => x.go === 'keys').pop()!.keys as Record<string, string>;
+    assert.deepEqual(Object.keys(keys), [mei]);
+    const m2 = { t: 'photo', go: 'send', ...(await seal(new Uint8Array(bytes), ring1, dojo, ming.id, keys)) };
+    lens.send(m2);
+    return m2;
+  };
+  const results = () => lens.got.filter((x) => x.go === 'sent').map((x) => x.n as number);
+  const first1 = await post2(await picture(900, 600));
+  const chip = host.locator('.waiting button');
+  await chip.waitFor();
+  await shot(host, '71-waiting');
+  await chip.click();
+  await until('the photo to appear', () => host.evaluate(() => document.querySelector<HTMLCanvasElement>('.viewer .photo')?.width === 900));
+  const began = Date.now();
+  await shot(host, '72-photo');
+  assert.equal(await host.evaluate(() => document.querySelectorAll('.viewer img, .viewer a').length), 0, 'there is nothing to save');
+  await host.setViewportSize({ width: 390, height: 844 });
+  await host.waitForTimeout(150);
+  await shot(host, '73-photo-phone');
+  await host.keyboard.press('Tab');
+  assert.equal(await host.locator('.viewer.covered').count(), 0, 'the keyboard can’t wander off and cover it');
+  // The very same photo again is ignored, even while the first is open.
+  lens.send(first1);
+  await until('the repeat to be passed on', () => results().length === 2);
+  await viewerOf(host).waitFor({ state: 'detached', timeout: 12000 });
+  const lasted = Date.now() - began;
+  assert.ok(lasted > 8500 && lasted < 11000, `it lasts ten seconds, not ${lasted} ms`);
+  assert.equal(await chip.count(), 0, 'and only once');
+  assert.equal(await host.getByRole('list', { name: 'Chat' }).getByText('shared a photo', { exact: false }).count(), 2, 'one line for each photo');
+  await shot(host, '74-dock-phone');
+  await host.setViewportSize({ width: 1280, height: 800 });
+
+  // Lies about size are caught before the picture is unpacked. After that, Ming has shared enough for now.
+  const huge = await picture(40, 40), at0 = huge.indexOf(Buffer.from([0xff, 0xc0]));
+  huge.writeUInt16BE(65000, at0 + 5);
+  huge.writeUInt16BE(65000, at0 + 7);
+  await host.getByRole('button', { name: 'Menu' }).click();
+  await post2(huge);
+  // It can be reached even with a panel open.
+  await host.setViewportSize({ width: 390, height: 844 });
+  await chip.click();
+  await host.setViewportSize({ width: 1280, height: 800 });
+  await host.locator('.toast', { hasText: 'couldn’t be shown' }).waitFor();
+  await host.getByRole('button', { name: 'Close Menu' }).click();
+  assert.equal(await viewerOf(host).count(), 0);
+  for (let i = 0; i < 4; i++) lens.send(first1);
+  await until('the limit', () => results().length === 7);
+  assert.equal(results().pop(), -1);
+  for (const bad of [{ go: 'send' }, { ...first1, salt: 5 }, { go: 'send', to: { __proto__: 'x' } }, { go: 'key', key: 'nope' }, { go: '?' }]) lens.send({ ...bad, t: 'photo' });
+  lens.send({ t: 'chat', text: 'still here' });
+  await lens.wait('the room to carry on', (x) => x.t === 'chat' && x.line.text === 'still here');
+  lens.ws.close();
+  blind.ws.close();
 
   step('each street is its own chat room, and there are at most five');
   const menu = async (item: string) => { await host.getByRole('button', { name: 'Menu' }).click(); await host.getByRole('button', { name: item }).click(); };

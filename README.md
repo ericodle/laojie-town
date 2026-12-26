@@ -97,6 +97,17 @@ The Old Street comes with a teahouse and a martial hall. To add either to a stre
 
 The server checks every move against the full rules, throws the dice, picks the catch, and keeps riddle answers and hidden hands to itself. Fishing, the claw machine, and the martial hall test timing, so a script could still time those perfectly.
 
+### Photos
+
+The 📷 button shares a photo with everyone in the same place. Each person can open it once, for 10 seconds, within a minute of getting it.
+
+- **End-to-end encrypted.** Photos are encrypted on the sender's device and opened only on the devices of the people who were there. The server passes them along without being able to see them, and stores nothing. It does see who sent something to whom, when, and how big it was.
+- **Fresh keys.** Each connection makes its own key pair and forgets it afterwards, so a photo captured on the way can't be opened later.
+- **No hidden details.** The photo is redrawn before it's sent, which leaves out its location, date, and camera.
+- **Not screenshot-proof.** There is no save option, but nothing on the web can stop a screenshot or a photo of the screen.
+- **You still trust whoever runs the town.** They supply the page and pass along everyone's public keys, so a dishonest host could change either one to look in. That's true of any encrypted web page.
+- **No moderation.** Nobody can review a photo after the fact. Muting someone hides their photos, and the host can ban them.
+
 ### Security notes
 
 - Every rule is enforced by the database or the server, never only in the browser. Reading the source gives nobody extra access.
@@ -124,6 +135,7 @@ browser ── accounts, places, looks, gestures ──► Supabase (row-level s
 
 - The Worker passes the player's own token to Supabase's `enter_place`, which checks both who they are and whether they may enter. It holds no secret keys.
 - Players send a message only when they change direction, plus a small correction every 1.5 seconds while walking. Everyone else's browser fills in the motion, so rooms need no server tick and can sleep.
+- Photos are sealed for each recipient with keys only the browsers hold (`src/lib/seal.ts`: ECDH P-256, HKDF, AES-256-GCM).
 - Each room keeps its last 200 chat messages. Everything else lives in Supabase.
 - Movement is trusted from each player's browser. That suits a friendly town; it wouldn't suit a competitive game.
 

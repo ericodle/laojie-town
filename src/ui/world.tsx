@@ -14,6 +14,7 @@ import { Builder } from './builder.tsx';
 import { Hall } from './hall.tsx';
 import { Help } from './home.tsx';
 import { ClawMachine, GameBoard, Hands } from './games.tsx';
+import { PhotoButton, PhotoLayer, usePhotos } from './photos.tsx';
 import { Places, Residents } from './places.tsx';
 import { Studio } from './studio.tsx';
 import { Wardrobe } from './wardrobe.tsx';
@@ -87,6 +88,13 @@ export function World({ profile, start: door, onProfile, onHome }: { profile: Pr
   const events = useRef(0);
   const [muted] = useState(() => new Set<string>(JSON.parse(remembered('laojie:muted') ?? '[]') as string[]));
   const task = useTask();
+  const photos = usePhotos({
+    arrived: (from, name) => setLines((old) => [...old, { id: --events.current, from, name, text: 'shared a photo', at: Date.now() }].slice(-150)),
+    place: here?.id ?? '', me: profile.id, muted,
+    send: (m) => game.current?.play(m) ?? false,
+    say: (t) => setToast(t),
+    sent: (n) => setLines((old) => [...old, { id: --events.current, from: profile.id, name: profile.name, text: `shared a photo with ${n} ${n === 1 ? 'person' : 'people'}`, at: Date.now() }].slice(-150)),
+  });
   const going = useRef(false);
 
   const say = useCallback((t: string) => setToast(t), []);
@@ -133,7 +141,7 @@ export function World({ profile, start: door, onProfile, onHome }: { profile: Pr
       status: (s, reason) => {
         setStatus({ s, reason });
         // Games may have moved on while we were away.
-        if (s === 'open') game.current?.play({ t: 'board', go: 'list' });
+        if (s === 'open') { game.current?.play({ t: 'board', go: 'list' }); void photos.connected(); }
         if (s === 'retrying') missed = true;
         else if (s === 'open' && missed) { missed = false; refresh(); }
       },
@@ -154,6 +162,7 @@ export function World({ profile, start: door, onProfile, onHome }: { profile: Pr
         else if (m.t === 'note') say(m.text);
         else if (m.t === 'scores') setScores(m.rows);
         else if (m.t === 'claw') setToys(m.toys);
+        else if (m.t === 'photo') void photos.take(m).catch(() => say('That photo didn’t go through. Try again.'));
         else if (m.t === 'hall') setHall((old) => ({ ...m, rivals: m.rivals ?? old?.rivals }));
         else if (m.t === 'matches') {
           setMatches(m.list);
@@ -169,10 +178,10 @@ export function World({ profile, start: door, onProfile, onHome }: { profile: Pr
       updated: () => refresh(() => { if (!profile.host) say('The host just changed this place.'); }),
     });
     game.current = g;
-    return () => { g.dispose(); game.current = null; setOffer(null); setRiddle(null); setDuel(null); setMatches([]); setHall(null); };
+    return () => { g.dispose(); game.current = null; setOffer(null); setRiddle(null); setDuel(null); setMatches([]); setHall(null); photos.reset(); };
   }, [here?.id, profile.name, profile.look, profile.host, round]);
 
-  useEffect(() => { if (game.current) { game.current.paused = Boolean(panel || editing || picked); game.current.asleep = Boolean(editing); } });
+  useEffect(() => { if (game.current) { game.current.paused = Boolean(panel || editing || picked || photos.draft || photos.open); game.current.asleep = Boolean(editing); } });
 
   const mute = (id: string) => {
     if (muted.has(id)) muted.delete(id); else muted.add(id);
@@ -209,6 +218,7 @@ export function World({ profile, start: door, onProfile, onHome }: { profile: Pr
           <button class="add" onClick={() => { setTray(false); setPanel('studio'); }}><span>＋</span><small>Make your own</small></button>
         </div>}
         <button class="gestures" aria-expanded={tray} onClick={() => setTray(!tray)} aria-label="Gestures">👋</button>
+        <PhotoButton photos={photos} ready={status.s === 'open'} />
         <Chat lines={lines} muted={muted} me={profile.id} host={profile.host} ready={status.s === 'open'} onSend={(t) => game.current?.chat(t) ?? false} onDelete={(id) => game.current?.unchat(id)} />
       </footer>
       {offer && status.s === 'open' && <button class="primary offer" lang="zh-Hant-TW" onClick={(e) => { e.currentTarget.blur(); game.current?.use(); }}>{offer}<kbd>E</kbd></button>}
@@ -218,6 +228,7 @@ export function World({ profile, start: door, onProfile, onHome }: { profile: Pr
         <Hands onPick={(hand) => { game.current?.play({ t: 'duel', to: duel.from, hand }); setDuel(null); }} />
         <button class="quiet" onClick={() => { game.current?.play({ t: 'duel', to: duel.from, hand: -1 }); setDuel(null); }}>Not now</button>
       </div>}
+      <PhotoLayer photos={photos} others={people.length - 1} ready={status.s === 'open'} />
       {toast && <p class="toast" role="status">{toast}</p>}
 
       {target && <Sheet title={target.name} onClose={() => setPicked(null)}>

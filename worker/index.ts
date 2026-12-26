@@ -8,11 +8,15 @@ import { isHeld, isRide, parseSpot } from '../src/shared/interact.ts';
 import { cleanLook } from '../src/shared/look.ts';
 import { SIZE } from '../src/shared/place.ts';
 import { TILE } from '../src/shared/catalog.ts';
-import { CLOSE, HISTORY, MAX_CHAT, PING, PONG, GAMES, type Admission, type ChatLine, type GameId, type Score, type Player, type ServerMsg } from '../src/shared/protocol.ts';
+import { CLOSE, HISTORY, MAX_CHAT, PHOTO, PING, PONG, GAMES, type Admission, type ChatLine, type GameId, type Score, type Player, type ServerMsg } from '../src/shared/protocol.ts';
 
 const PROTOCOL = 'laojie';
 const MAX_POS = SIZE.max * TILE;
 const MAX_MESSAGE = 8192;
+/** Room for a sealed photo in base64, and its key wrapped for a full house. */
+const MAX_SEALED = Math.ceil((PHOTO.bytes + 16) / 3) * 4, MAX_PHOTO = MAX_SEALED + 16384;
+/** The exact shapes of a P-256 public key, a salt, a nonce, and a wrapped key. */
+const B64 = { key: /^B[A-Za-z0-9+/]{86}=$/, salt: /^[A-Za-z0-9+/]{22}==$/, iv: /^[A-Za-z0-9+/]{16}$/, wrap: /^[A-Za-z0-9+/]{64}$/, data: /^[A-Za-z0-9+/]+={0,2}$/ };
 const KEEP_CHAT = 200;
 /** Board games have no time limit, so these keep forgotten ones from piling up. */
 const MATCHES = { each: 6, open: 60, finished: 20 } as const;
@@ -129,11 +133,11 @@ async function enter(request: Request, env: Env, ctx: ExecutionContext, url: URL
 type Stored = { match: Match; seen: string[] };
 
 /** What a connection remembers while the room sleeps. */
-type Kept = Player & { boards?: boolean };
+type Kept = Player & { boards?: boolean; /** Their public key, for sealing photos to. */ key?: string; /** Their allowance of photos, which has to outlast the room's naps. */ shares?: Bucket };
 
 type Bucket = { tokens: number; at: number };
 /** `burst` at once, refilled at `rate` per second. `any` counts every message, valid or not. */
-const LIMITS = { act: { burst: 30, rate: 15 }, chat: { burst: 5, rate: 0.7 }, game: { burst: 6, rate: 0.6 }, any: { burst: 150, rate: 40 } } as const;
+const LIMITS = { act: { burst: 30, rate: 15 }, chat: { burst: 5, rate: 0.7 }, game: { burst: 6, rate: 0.6 }, photo: { burst: 3, rate: 0.1 }, any: { burst: 150, rate: 40 } } as const;
 
 /**
  * One instance per place. Clients announce changes in direction and everyone
@@ -197,12 +201,18 @@ export class Room extends DurableObject<Env> {
   }
 
   webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer): void {
-    const me = ws.deserializeAttachment() as Player | null;
+    const me = ws.deserializeAttachment() as Kept | null;
     if (!me || ws.readyState !== WebSocket.OPEN) return;
     if (!this.#allow(me.id, 'any')) return ws.close(CLOSE.flood, 'Too many messages');
-    if (typeof raw !== 'string' || raw.length > MAX_MESSAGE) return;
+    if (typeof raw !== 'string') return;
+    // Only photos may be long, and those are counted before the work of reading one.
+    const long = raw.length > MAX_MESSAGE;
+    if (long && (raw.length > MAX_PHOTO || !raw.startsWith('{"t":"photo"'))) return;
+    if (long && !this.#mayShare(ws, me)) return this.#send(ws, { t: 'photo', go: 'sent', n: -1 });
     let msg: Record<string, unknown>;
     try { msg = dict(JSON.parse(raw)); } catch { return; }
+
+    if (long && msg.t !== 'photo') return;
 
     switch (msg.t) {
       case 'move': {
@@ -269,6 +279,13 @@ export class Room extends DurableObject<Env> {
         // Starting and joining count as turns at a game, so nobody can fill the chat with them.
         if (this.#allow(me.id, msg.go === 'new' || msg.go === 'join' ? 'game' : 'act')) this.#board(ws, me, msg); else this.#send(ws, { t: 'note', text: 'One moment. Give the others a turn.' });
         return;
+      case 'photo': {
+        if (msg.go === 'send') return long || this.#mayShare(ws, me) ? this.#relay(ws, me, msg) : this.#send(ws, { t: 'photo', go: 'sent', n: -1 });
+        if (!this.#allow(me.id, 'act')) return;
+        if (msg.go === 'key' && typeof msg.key === 'string' && B64.key.test(msg.key)) ws.serializeAttachment({ ...me, key: msg.key } satisfies Kept);
+        if (msg.go === 'who') this.#send(ws, { t: 'photo', go: 'keys', keys: Object.fromEntries(this.#sealable(me.id).map((o) => [o.id, o.key])) });
+        return;
+      }
       case 'hall': {
         if (!this.#allow(me.id, msg.go === 'fight' ? 'game' : 'act')) return this.#send(ws, { t: 'note', text: 'Catch your breath for a moment.' });
         const visit = visitHall(this.ctx.storage.sql, me, msg);
@@ -510,12 +527,46 @@ export class Room extends DurableObject<Env> {
       .toArray().reverse().map((r) => ({ id: r.id, from: r.sender, name: r.name, text: r.body, at: r.at }));
   }
 
+  /** Counts a photo against its sender, on the connection as well as in memory. */
+  #mayShare(ws: WebSocket, me: Kept): boolean {
+    const known = this.#buckets.get(me.id);
+    if (known && me.shares) known.photo = me.shares;
+    const ok = this.#allow(me.id, 'photo');
+    me.shares = this.#buckets.get(me.id)!.photo;
+    ws.serializeAttachment(me);
+    return ok;
+  }
+
+  /** Everyone else here whose page can open photos. */
+  #sealable(except: string): { ws: WebSocket; id: string; key: string }[] {
+    return this.ctx.getWebSockets().flatMap((ws) => {
+      const o = ws.readyState === WebSocket.OPEN ? (ws.deserializeAttachment() as Kept | null) : null;
+      return o?.key && o.id !== except ? [{ ws, id: o.id, key: o.key }] : [];
+    });
+  }
+
+  /** Hands a sealed photo to each person it was sealed for. Nothing is written down, here or in the logs. */
+  #relay(ws: WebSocket, me: Kept, msg: Record<string, unknown>): void {
+    const { salt, iv, data } = msg, to = dict(msg.to);
+    const ok = me.key && typeof salt === 'string' && B64.salt.test(salt) && typeof iv === 'string' && B64.iv.test(iv)
+      && typeof data === 'string' && data.length <= MAX_SEALED && data.length % 4 === 0 && B64.data.test(data);
+    if (!ok) return this.#send(ws, { t: 'photo', go: 'sent', n: 0 });
+    let n = 0;
+    for (const o of this.#sealable(me.id)) {
+      const wrap = Object.hasOwn(to, o.key) ? to[o.key] : null;
+      if (typeof wrap !== 'string' || !B64.wrap.test(wrap)) continue;
+      this.#send(o.ws, { t: 'photo', go: 'shared', from: me.id, name: me.name, key: me.key!, salt, iv, data, wrap });
+      n++;
+    }
+    this.#send(ws, { t: 'photo', go: 'sent', n });
+  }
+
   #allow(id: string, kind: keyof typeof LIMITS): boolean {
     const now = Date.now();
-    // Allowances are full again within ten seconds, so older ones are safe to forget.
-    if (this.#buckets.size > 200) for (const [k, s] of this.#buckets) if (now - s.any.at > 10000) this.#buckets.delete(k);
+    // Allowances are full again within half a minute, so older ones are safe to forget.
+    if (this.#buckets.size > 200) for (const [k, s] of this.#buckets) if (now - s.any.at > 30000) this.#buckets.delete(k);
     let set = this.#buckets.get(id);
-    if (!set) this.#buckets.set(id, (set = { act: { tokens: LIMITS.act.burst, at: now }, chat: { tokens: LIMITS.chat.burst, at: now }, game: { tokens: LIMITS.game.burst, at: now }, any: { tokens: LIMITS.any.burst, at: now } }));
+    if (!set) this.#buckets.set(id, (set = { act: { tokens: LIMITS.act.burst, at: now }, chat: { tokens: LIMITS.chat.burst, at: now }, game: { tokens: LIMITS.game.burst, at: now }, photo: { tokens: LIMITS.photo.burst, at: now }, any: { tokens: LIMITS.any.burst, at: now } }));
     const b = set[kind], { burst, rate } = LIMITS[kind];
     b.tokens = Math.min(burst, b.tokens + ((now - b.at) / 1000) * rate);
     b.at = now;

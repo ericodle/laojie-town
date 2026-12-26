@@ -8,6 +8,9 @@ export const HISTORY = 50;
 export const PING = 'ping';
 export const PONG = 'pong';
 
+/** Photos: how long one can be seen, how long it waits to be opened, and how big it may be. */
+export const PHOTO = { seconds: 10, waits: 60, edge: 1280, bytes: 260_000 } as const;
+
 /** WebSocket close codes the client treats as final (no automatic reconnect). */
 export const CLOSE = { replaced: 4001, kicked: 4002, full: 4003, denied: 4004, shut: 4005, flood: 4006 } as const;
 
@@ -35,7 +38,15 @@ export type ClientMsg =
   | { t: 'duel'; to: string; hand: number }
   | { t: 'scores' }
   | ({ t: 'board' } & BoardMsg)
-  | ({ t: 'hall' } & HallMsg);
+  | ({ t: 'hall' } & HallMsg)
+  | ({ t: 'photo' } & PhotoMsg);
+
+/** Photos are encrypted between browsers (see `src/lib/seal.ts`). The room sees public keys and sealed data, never a picture. */
+export type PhotoMsg =
+  | { go: 'key'; key: string }
+  | { go: 'who' }
+  /** `to` holds the photo's key, wrapped for each person and listed by their public key. */
+  | { go: 'send'; salt: string; iv: string; data: string; to: Record<string, string> };
 
 /** The martial hall. `beat` is the bout's own count, so a late or repeated message can't act twice. */
 export type HallMsg =
@@ -95,7 +106,11 @@ export type ServerMsg =
   /** A board game changed because of what `by` did. */
   | { t: 'match'; match: Match; by: string }
   | { t: 'unmatch'; id: number }
-  | ({ t: 'hall' } & HallState);
+  | ({ t: 'hall' } & HallState)
+  | { t: 'photo'; go: 'keys'; keys: Record<string, string> }
+  | { t: 'photo'; go: 'shared'; from: string; name: string; key: string; salt: string; iv: string; data: string; wrap: string }
+  /** How many people it went to, or -1 for too many photos at once. */
+  | { t: 'photo'; go: 'sent'; n: number };
 
 /** What the Worker hands to the room after Supabase has vouched for the caller. */
 export type Admission = { id: string; name: string; host: boolean; look: Look; x: number; y: number };

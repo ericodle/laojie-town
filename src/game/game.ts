@@ -53,7 +53,7 @@ export type GameEvents = {
   hall: () => void;
 };
 
-export type GameMsg = Extract<ServerMsg, { t: 'game' | 'claw' | 'grabbed' | 'riddle' | 'duel' | 'note' | 'scores' | 'matches' | 'match' | 'unmatch' | 'hall' }>;
+export type GameMsg = Extract<ServerMsg, { t: 'game' | 'claw' | 'grabbed' | 'riddle' | 'duel' | 'note' | 'scores' | 'matches' | 'match' | 'unmatch' | 'hall' | 'photo' }>;
 
 export type Self = { id: string; name: string; host: boolean; look: Look };
 
@@ -113,7 +113,7 @@ export class Game {
   chat(text: string): boolean { return this.#net.send({ t: 'chat', text }); }
   unchat(id: number): void { this.#net.send({ t: 'unchat', id }); }
   kick(id: string): void { this.#net.send({ t: 'kick', id }); }
-  play(m: Extract<ClientMsg, { t: 'claw' | 'duel' | 'scores' | 'board' | 'hall' }>): boolean { return this.#net.send(m); }
+  play(m: Extract<ClientMsg, { t: 'claw' | 'duel' | 'scores' | 'board' | 'hall' | 'photo' }>): boolean { return this.#net.send(m); }
 
   /** Uses whatever is closest: the action behind the E key and the on-screen button. */
   use(): void {
