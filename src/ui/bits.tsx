@@ -14,7 +14,8 @@ export function Sprite({ of, crop, scale = 1, label }: { of: HTMLCanvasElement; 
   return <canvas ref={ref} width={w} height={h} class="sprite" style={{ width: `${w * scale}px`, height: `${h * scale}px` }} role={label ? 'img' : undefined} aria-label={label} aria-hidden={label ? undefined : true} />;
 }
 
-export function Sheet({ title, onClose, children, actions, wide }: { title: string; onClose?: () => void; children: ComponentChildren; actions?: ComponentChildren; wide?: boolean }) {
+/** Give `view` a new value whenever the contents are replaced, so that keyboard focus isn't left behind on something that has gone. */
+export function Sheet({ title, view, onClose, children, actions, wide }: { title: string; view?: string | number; onClose?: () => void; children: ComponentChildren; actions?: ComponentChildren; wide?: boolean }) {
   const ref = useRef<HTMLElement>(null);
   const close = useRef(onClose);
   close.current = onClose;
@@ -26,6 +27,11 @@ export function Sheet({ title, onClose, children, actions, wide }: { title: stri
     el?.addEventListener('keydown', key);
     return () => { el?.removeEventListener('keydown', key); before?.focus?.(); };
   }, []);
+  useEffect(() => {
+    if (ref.current?.contains(document.activeElement)) return;
+    ref.current?.focus();
+    ref.current?.querySelector('.body')?.scrollTo(0, 0);
+  }, [view]);
   return (
     <section class={`sheet ${wide ? 'wide' : ''}`} role="dialog" aria-label={title} tabIndex={-1} ref={ref}>
       <header class="bar">

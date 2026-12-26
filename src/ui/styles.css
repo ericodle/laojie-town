@@ -236,3 +236,41 @@ button.big { min-height: 56px; font-size: 1.15rem; }
 /* A phone on its side: scrolling a little beats squinting. */
 @media (max-height: 500px) { .board, .player { width: min(100%, 480px, 88vh); } .disc { font-size: min(5.4vw, 4.8vh, 1.5rem); } }
 .matches li { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+
+/* Martial hall */
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+.stats li { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 8px; padding: 6px 10px; background: var(--shade); }
+.stats small { grid-column: 1 / -1; color: var(--muted); }
+.stats b { font-size: 1.2rem; font-variant-numeric: tabular-nums; }
+.meter { position: relative; height: 18px; background: var(--ink); color: #fff; font-size: .74rem; font-weight: 700; line-height: 18px; text-align: center; }
+.meter i { position: absolute; inset: 2px auto 2px 2px; max-width: calc(100% - 4px); background: var(--red); transition: width .3s steps(6); }
+.meter.qi i { background: #2f7fb8; }
+.meter.xp i { background: var(--jade); }
+.meter span { position: relative; }
+.bout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; outline: none; }
+.arena { position: relative; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 12px; background: linear-gradient(#6d3b32 0 58%, #b98a4e 58%); box-shadow: 0 0 0 3px var(--ink); overflow: hidden; }
+.corner { display: grid; gap: 5px; justify-items: stretch; align-content: start; color: #fff6e6; font-weight: 600; font-size: .9rem; min-width: 0; }
+.corner > b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.corner .fighter { position: relative; justify-self: center; height: 176px; display: grid; align-items: end; transition: transform .12s steps(3); }
+.corner.lunge.left .fighter { transform: translateX(34%); }
+.corner.lunge.right .fighter { transform: translateX(-34%); }
+.corner.hurt .fighter { filter: brightness(1.7); }
+.pop { position: absolute; top: 4px; left: 50%; transform: translateX(-50%); font-size: 1.5rem; font-weight: 800; color: #fff; text-shadow: 0 2px 0 var(--ink), 2px 0 0 var(--ink), 0 -2px 0 var(--ink), -2px 0 0 var(--ink); white-space: nowrap; }
+.roll { min-height: 3em; text-align: center; font-weight: 600; }
+.roll .die { display: inline-block; min-width: 1.9em; padding: 1px 6px; margin-right: 4px; background: #fffdf7; box-shadow: 0 0 0 2px var(--ink); font-variant-numeric: tabular-nums; }
+.intent { padding: 8px 12px; background: var(--gold); font-weight: 600; text-align: center; }
+.techs { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
+.techs button { text-align: left; display: grid; }
+.techs small { font-weight: 400; line-height: 1.25; }
+.techs button[aria-disabled="true"] { opacity: .5; cursor: default; }
+.timing { display: grid; gap: 10px; }
+.timing .bar-track { position: relative; height: 34px; background: var(--ink); overflow: hidden; }
+.timing .zone { position: absolute; top: 0; bottom: 0; background: var(--jade); }
+.timing .zone.best { background: var(--gold); }
+.timing .needle { position: absolute; top: 0; bottom: 0; width: 6px; margin-left: -3px; background: #fff; }
+.timing button { min-height: 60px; font-size: 1.2rem; touch-action: none; }
+.now { min-height: 190px; display: grid; gap: 10px; align-content: start; }
+.foes li { grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; }
+.foes .face { width: 46px; display: grid; justify-items: center; }
+/* A phone on its side has no room for a tall stage. */
+@media (max-height: 500px) { .corner .fighter { height: 88px; } .corner .fighter .sprite { zoom: .5; } .now { min-height: 110px; } }

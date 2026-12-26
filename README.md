@@ -5,7 +5,7 @@ A small pixel-art town to wander with friends and family, modeled on Taiwan's ol
 - **Places:** hosts build streets, shops, and rooms in the browser and join them with portals. Edits appear live for whoever is there.
 - **Characters:** layered hair, faces, clothes, hats, bags, and things to hold, in any color, plus shirt art you draw yourself.
 - **Gestures:** pose a figure by dragging its joints, string poses into an animation, and share it with the town.
-- **Things to do:** ride scooters and bicycles, sit at a table, sip tea, pet the cats, play the claw machine, play chess, beat the drum, or sneak around on tiptoe.
+- **Things to do:** ride scooters and bicycles, sit at a table, sip tea, pet the cats, play the claw machine, play chess, train in the martial hall, beat the drum, or sneak around on tiptoe.
 - **Chat:** speech bubbles and history per place, with delete, mute, kick, and ban.
 - **App:** installs from the browser on desktop, Android, and iPhone. Built for browsers from about 2021 on (Chrome 96, Safari 15, Firefox 95).
 
@@ -85,12 +85,15 @@ Every street comes with things to do. Rules and scores live under **☰ → Game
 - **Claw machine**
 - **Rock, paper, scissors**: tap someone and choose your hand
 - **Xiangqi (象棋) and western chess** at a chess table
+- **Martial hall (武館)**: train a fighter and climb past eight opponents, at any wooden dummy
 
 Board games have no clock. Sit down together, or make a move whenever you drop by: the game waits on the server, and the home screen says when it's your turn. Anyone can watch. Each person can have six games going in a place, and the last 20 finished ones stay on view. If someone never comes back, whoever is waiting can close the game without a result after 14 days, and the host can at any time.
 
-New teahouses come with a chess table. To add one to a place you already have, edit it and choose **Scenery → Food & shops → Chess table**. Games belong to the place rather than the table, so moving the table loses nothing, but deleting the place does.
+In the martial hall, you see what your opponent is about to do, choose a technique, and stop a moving marker to time it; then you time your block. A twenty-sided die decides each blow, with your timing and your fighter's strength, agility, vitality, and spirit added in. Winning earns experience, and each level brings points to spend and new techniques. Anyone who finds the moving marker hard to see or catch can leave the timing to luck. You can also fight the shadows of everyone else who trains there, whether or not they are around. Fighters belong to the hall they train in.
 
-The server checks every move against the full rules, throws the dice, picks the catch, and keeps riddle answers and hidden hands to itself. Fishing and the claw machine are tests of timing, so a script could still play those two perfectly.
+The Old Street comes with a teahouse and a martial hall. To add either to a street you already have, open **☰ → Streets → Add building** and pick it from the list, save it, then edit the street and add a portal at its door. To put a chess table or a wooden dummy in a place you already have, edit it and look under **Scenery**. Games belong to the place rather than the table, so moving the table loses nothing, but deleting the place does. The same goes for fighters.
+
+The server checks every move against the full rules, throws the dice, picks the catch, and keeps riddle answers and hidden hands to itself. Fishing, the claw machine, and the martial hall test timing, so a script could still time those perfectly.
 
 ### Security notes
 

@@ -263,6 +263,24 @@ const DRAW: Record<PropKind, Draw> = {
   shelf: (p, _c, v) => { box(p, 1, 1, 30, 42, WOOD); for (let r = 0; r < 3; r++) { const y = 4 + r * 13; p.rect(3, y, 26, 11, 0x54393a); for (let i = 0; i < 8; i++) { const c = [RED, GOLD, 0x3f8f78, 0x4a63b3, 0xef8b43, CREAM][Math.floor(noise(i, r, 70 + v) * 6)]; if (v === 0) { const t = 1 + Math.floor(noise(i, r, 71) * 3); p.rect(4 + i * 3, y + t, 2, 11 - t, c); } else if (v === 1 && i < 4) { p.part((q) => q.rect(4 + i * 6, y + 4, 4, 7, tint(c, 0.1)), 0.3); p.rect(4 + i * 6, y + 3, 4, 1, CREAM); } else if (v === 2 && i < 5) p.part((q) => q.oval(5 + i * 5, y + 8, 1.6, 2.4, c), 0.3); } } },
   teatable: (p) => { box(p, 1, 9, 38, 5, 0x9a6a42); for (const x of [4, 33]) p.rect(x, 14, 3, 9, 0x6e4c35); p.rect(8, 7, 24, 3, 0x6e4c35); p.part((q) => { q.oval(18, 5, 4, 3, 0xb5654a); q.rect(22, 3, 2, 2, 0xb5654a); }); p.rect(17, 1, 2, 1, 0xb5654a); for (const x of [10, 26, 30]) p.rect(x, 6, 3, 2, 0xffffff); p.rect(26, 6, 3, 1, 0xd9a05a); },
   arcade: (p, c) => { box(p, 2, 1, 16, 36, c); p.rect(3, 2, 14, 5, GOLD); p.rect(5, 4, 10, 1, RED); p.rect(4, 9, 12, 10, INK); p.rect(5, 10, 10, 8, 0x3c8fb0); p.rect(7, 12, 2, 2, GOLD); p.rect(11, 14, 3, 2, 0xef94b3); p.rect(2, 20, 16, 4, tint(c, 0.3)); p.rect(5, 18, 1, 3, INK); p.set(5, 18, RED); p.set(10, 21, RED); p.set(12, 21, GOLD); p.set(14, 21, 0x7fb255); p.rect(6, 27, 8, 6, shade(c, 0.35)); },
+  dummy: (p, c) => {
+    p.part((q) => q.rect(9, 1, 6, 42, c));
+    p.rect(10, 2, 1, 40, tint(c, 0.25));
+    for (const [x, y, w] of [[1, 11, 8], [15, 11, 8], [12, 18, 10]]) p.part((q) => q.rect(x, y, w, 2, tint(c, 0.1)));
+    p.part((q) => { q.line(12, 28, 19, 32, 2, tint(c, 0.1)); q.line(19, 32, 18, 39, 2, tint(c, 0.1)); });
+    p.rect(9, 6, 6, 1, RED); p.rect(9, 24, 6, 1, RED);
+    box(p, 4, 40, 16, 3, shade(c, 0.25));
+  },
+  weapons: (p) => {
+    for (const x of [2, 35]) box(p, x, 12, 3, 31, WOOD);
+    for (const y of [18, 34]) box(p, 2, y, 36, 3, WOOD);
+    p.part((q) => { q.rect(8, 8, 2, 32, 0xb5814f); q.rect(8, 1, 2, 7, 0xd6dbe6); q.rect(7, 4, 4, 2, 0xd6dbe6); });
+    p.rect(7, 8, 4, 2, RED);
+    p.part((q) => q.rect(14, 6, 2, 34, 0xa8713f));
+    p.part((q) => { q.rect(21, 5, 3, 20, 0xd6dbe6); q.rect(19, 25, 7, 2, GOLD); q.rect(21, 27, 3, 6, RED); });
+    p.part((q) => { q.rect(30, 14, 2, 26, 0xb5814f); q.oval(31, 8, 4, 6, 0xd6dbe6); });
+    p.rect(30, 14, 2, 2, RED);
+  },
   screen: (p, c) => { for (let i = 0; i < 4; i++) { const y = i % 2 ? 2 : 0; box(p, 1 + i * 12, 1 + y, 10, 36, WOOD); p.rect(2 + i * 12, 3 + y, 8, 26, CREAM); p.line(4 + i * 12, 28 + y, 7 + i * 12, 12 + y, 1, 0x6d5040); for (let k = 0; k < 5; k++) p.rect(3 + i * 12 + noise(k, i, 80) * 5, 7 + y + k * 4, 2, 2, k % 2 ? c : 0xef94b3); p.rect(2 + i * 12, 30 + y, 8, 5, shade(c, 0.1)); } },
 };
 

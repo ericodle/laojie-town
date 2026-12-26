@@ -6,7 +6,7 @@ import { TILE } from '../shared/catalog.ts';
 /** The starter street at dusk, drawn by the game itself behind the sign-in card. */
 export function Backdrop() {
   const ref = useRef<HTMLCanvasElement>(null);
-  const scene = useMemo(() => new Scene(oldStreet('00000000-0000-4000-8000-000000000000')), []);
+  const scene = useMemo(() => new Scene(oldStreet('00000000-0000-4000-8000-000000000000', '00000000-0000-4000-8000-000000000000')), []);
   useEffect(() => {
     const el = ref.current!;
     const g = el.getContext('2d', { alpha: false })!;

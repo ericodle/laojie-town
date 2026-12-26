@@ -125,8 +125,7 @@ function Table({ match, me, host, ready, send, onBack }: { match: Match; me: str
 export function Boards({ matches, me, host, ready, send, onClose }: { matches: Match[]; me: string; host: boolean; ready: boolean; send: (b: BoardMsg) => boolean; onClose: () => void }) {
   const [open, setOpen] = useState<number | null>(() => { const waiting = matches.filter((m) => isWaitingFor(m, me)); return waiting.length === 1 ? waiting[0].id : null; });
   const current = matches.find((m) => m.id === open);
-  // Separate keys, so that keyboard focus moves into whichever sheet has just opened.
-  if (current) return <Sheet key={current.id} title={NAMES[current.kind]} onClose={onClose} wide><Table key={current.id} match={current} me={me} host={host} ready={ready} send={send} onBack={() => setOpen(null)} /></Sheet>;
+  if (current) return <Sheet view={current.id} title={NAMES[current.kind]} onClose={onClose} wide><Table key={current.id} match={current} me={me} host={host} ready={ready} send={send} onBack={() => setOpen(null)} /></Sheet>;
 
   const mine = (m: Match) => m.seats.some((s) => s?.id === me), full = (m: Match) => !m.seats.includes(null);
   const groups: [string, Match[]][] = [
@@ -137,7 +136,7 @@ export function Boards({ matches, me, host, ready, send, onClose }: { matches: M
     ['Finished', matches.filter((m) => m.end).reverse()],
   ];
   return (
-    <Sheet key="list" title="Chess and xiangqi" onClose={onClose}>
+    <Sheet view="list" title="Chess and xiangqi" onClose={onClose}>
       <p class="hint">There’s no clock. Play together at the table, or make a move whenever you drop by. Games are kept right here.</p>
       <div class="row">{(['xiangqi', 'chess'] as const).map((kind) => <button key={kind} class="primary" disabled={!ready} onClick={() => send({ go: 'new', kind })}>New {kind === 'chess' ? 'western chess' : 'xiangqi'} game</button>)}</div>
       {groups.map(([title, list]) => list.length > 0 && <section key={title} aria-label={title}>

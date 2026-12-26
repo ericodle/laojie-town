@@ -327,7 +327,7 @@ try {
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     await m.wait('thumb walking', (x) => x.t === 'move' && x.dx === 1);
     await guest.locator('.where').click();
-    await guest.getByRole('button', { name: 'Go', exact: true }).click();
+    await guest.locator('.list li', { hasText: 'Teahouse' }).last().getByRole('button', { name: 'Go', exact: true }).click();
     await guest.locator('.where', { hasText: 'Teahouse' }).waitFor();
     await guest.getByRole('button', { name: 'People here: 1' }).waitFor();
     await m.wait('leaving', (x) => x.t === 'leave');
@@ -503,7 +503,7 @@ try {
   await host.getByRole('button', { name: 'Close Games' }).click();
 
   step('chess and xiangqi at the teahouse, with no hurry');
-  const parlor = sql(`select id from places where street = '${street}'`);
+  const parlor = sql(`select id from places where street = '${street}' and name like '%Teahouse'`);
   const desk1 = JSON.parse(sql(`select p from places, jsonb_array_elements(data->'props') p where id = '${parlor}' and p->>'k' = 'chesstable'`)) as { x: number; y: number };
   sql(`update places set data = jsonb_set(data, '{spawn}', '{"x":${Math.floor((desk1.x + 8) / 16)},"y":${Math.floor((desk1.y + 12) / 16)}}') where id = '${parlor}'`);
   const visit = async () => {
@@ -628,6 +628,116 @@ try {
   await shot(host, '45-table');
   outsider.ws.close();
   again.ws.close();
+
+  step('the martial hall: training, a bout, and a place on the ladder');
+  const dojo = sql(`select id from places where street = '${street}' and name like '%Martial Hall'`);
+  const stake = JSON.parse(sql(`select p from places, jsonb_array_elements(data->'props') p where id = '${dojo}' and p->>'k' = 'dummy' limit 1`)) as { x: number; y: number };
+  const door = JSON.parse(sql(`select p from places, jsonb_array_elements(data->'portals') p where id = '${street}' and p->>'label' = 'Martial hall'`)) as { x: number; y: number; to: string };
+  assert.equal(door.to, dojo, 'the street has a door to the hall');
+  sql(`update places set data = jsonb_set(data, '{spawn}', '{"x":${Math.floor((stake.x + 28) / 16)},"y":${Math.floor(stake.y / 16)}}') where id = '${dojo}'`);
+  await host.getByRole('button', { name: 'Menu' }).click();
+  await host.getByRole('button', { name: 'Streets', exact: true }).click();
+  await host.locator('.list li.building', { hasText: 'Martial Hall' }).getByRole('button', { name: 'Go', exact: true }).click();
+  await host.locator('.where', { hasText: 'Martial Hall' }).waitFor();
+  await host.waitForTimeout(400);
+  await shot(host, '50-hall');
+  const pupil = await ming.enter(dojo);
+  const halls = () => pupil.got.filter((x) => x.t === 'hall');
+  const ask = async (h: object) => { const n = halls().length; pupil.send({ t: 'hall', ...h }); await until(`an answer to ${JSON.stringify(h)}`, () => halls().length > n); return halls().pop()!; };
+  // What the room refuses: opponents not yet met, points not earned, techniques not learned, acting twice, and junk.
+  assert.equal((await ask({ go: 'fight', foe: 'master' })).bout, null);
+  assert.equal((await ask({ go: 'fight', foe: ming.id })).bout, null);
+  for (let i = 0; i < 4; i++) await ask({ go: 'train', stat: 'str' });
+  assert.deepEqual([halls().pop()!.me.stats.str, halls().pop()!.me.points], [7, 0]);
+  let ring = await ask({ go: 'fight', foe: 'dummy' });
+  assert.equal(ring.bout.beat, 0);
+  assert.equal((await ask({ go: 'strike', beat: 0, tech: 'dragon', x: 50 })).bout.beat, 0);
+  assert.equal((await ask({ go: 'block', beat: 0, x: 50 })).bout.beat, 0);
+  assert.equal((await ask({ go: 'strike', beat: 0, tech: 'jab', x: 'NaN' })).bout.beat, 1);
+  assert.equal((await ask({ go: 'strike', beat: 0, tech: 'jab', x: 50 })).bout.beat, 1, 'a repeat does nothing');
+  // A bout waits for them through a dropped connection, then runs to its end.
+  ring = await ask({ go: 'look' });
+  assert.equal(ring.bout.beat, 1);
+  while (ring.bout && !ring.bout.over) { ring = await ask(ring.bout.phase === 'strike' ? { go: 'strike', beat: ring.bout.beat, tech: 'jab', x: ring.bout.mark } : { go: 'block', beat: ring.bout.beat, x: ring.bout.mark }); await new Promise((r) => setTimeout(r, 40)); }
+  assert.ok(ring.gain.xp > 0);
+  assert.equal((await ask({ go: 'look' })).gain.xp, ring.gain.xp, 'the result waits until it has been seen');
+  assert.equal((await ask({ go: 'strike', beat: ring.bout.beat, tech: 'jab', x: 50 })).bout.beat, ring.bout.beat, 'and a finished bout stays finished');
+  assert.equal((await ask({ go: 'quit' })).bout, null);
+
+  // The same thing by hand: train, fight, close the panel halfway, and carry on.
+  await use.filter({ hasText: '練武過招' }).click();
+  const gym = host.getByRole('dialog', { name: 'Martial hall' });
+  for (const s of ['Strength', 'Agility', 'Vitality']) { await gym.getByRole('button', { name: new RegExp(`Train .*${s}`) }).click(); await gym.getByText(s === 'Vitality' ? 'You know' : / points? to spend/).waitFor(); }
+  await until('the points to be spent', async () => (await gym.getByText(/points? to spend/).count()) === 0);
+  await gym.getByRole('button', { name: 'Fight Ming' }).waitFor();
+  await shot(host, '51-lobby');
+  await gym.getByRole('button', { name: 'Fight The Wooden Dummy' }).click();
+  await gym.locator('.techs').waitFor();
+  await shot(host, '52-bout');
+  /** Stops the marker as it crosses the middle of the gold. */
+  const time = (shotName?: string) => host.evaluate(async (wait) => {
+    if (wait) await new Promise((r) => setTimeout(r, 150));
+    const mid = (el: Element) => { const b = el.getBoundingClientRect(); return b.x + b.width / 2; };
+    await new Promise<void>((done) => { const look = () => { const n = document.querySelector('.needle'), z = document.querySelector('.zone.best'); if (!n || !z) return done(); if (Math.abs(mid(n) - mid(z)) < 8) { document.querySelector<HTMLElement>('.timing button')!.click(); return done(); } requestAnimationFrame(look); }; look(); });
+  }, Boolean(shotName));
+  let rounds = 0, closed = false;
+  const back = gym.getByRole('button', { name: 'Back to the hall' }), timing = gym.locator('.timing'), jab = gym.locator('.techs button:not([aria-disabled="true"])', { hasText: 'Straight Punch' });
+  while (true) {
+    await back.or(timing).or(jab).first().waitFor();
+    if (await back.count()) break;
+    if (await jab.count()) await jab.click();
+    await timing.waitFor();
+    if (rounds === 0) await shot(host, '53-timing');
+    await time();
+    if (rounds === 0) { await host.waitForTimeout(250); await shot(host, '54-blow'); }
+    if (++rounds === 3 && !closed) { closed = true; await host.getByRole('button', { name: 'Close Martial hall' }).click(); await use.filter({ hasText: '練武過招' }).click(); await gym.locator('.arena').waitFor(); continue; }
+    assert.ok(rounds < 80, 'a bout ends');
+    await until('the next beat', async () => (await timing.count()) === 0);
+  }
+  await gym.getByText(/You win!|You’re down/).waitFor();
+  await shot(host, '55-over');
+  await host.setViewportSize({ width: 390, height: 844 });
+  await host.waitForTimeout(200);
+  await shot(host, '56-over-phone');
+  await back.click();
+  await gym.getByRole('region', { name: 'Opponents' }).waitFor();
+  await gym.getByRole('button', { name: 'Fight Ming' }).click();
+  await jab.waitFor();
+  await shot(host, '57-bout-phone');
+  // Nothing is squashed or overlapping, even on a small phone or one on its side.
+  for (const [width, height] of [[320, 568], [375, 667], [667, 375], [390, 844]]) {
+    await host.setViewportSize({ width, height });
+    await host.waitForTimeout(150);
+    const seen = await host.evaluate(() => { const box = (q: string) => document.querySelector(q)!.getBoundingClientRect(); return { arena: box('.arena').height, fighter: box('.corner .fighter').height, last: box('.techs').bottom, out: [...document.querySelectorAll('.bout .quiet')].pop()!.getBoundingClientRect().top }; });
+    assert.ok(seen.arena > seen.fighter + 50 && seen.out >= seen.last, `the bout fits at ${width}×${height}: ${JSON.stringify(seen)}`);
+    if (width === 667) { await shot(host, '60-sideways'); await jab.click(); await timing.waitFor(); const at = await timing.boundingBox(); assert.ok(at!.y >= 0 && at!.y + at!.height <= height + 1, 'the marker is on screen'); await shot(host, '61-sideways-timing'); await gym.getByRole('button', { name: 'Choose something else' }).click(); await until('the keyboard to go back to the techniques', () => host.evaluate(() => Boolean(document.activeElement?.closest('.techs'))), 2000); }
+  }
+  assert.equal(await host.evaluate(() => document.querySelector('.sheet')!.scrollWidth <= document.querySelector('.sheet')!.clientWidth), true, 'nothing spills off a phone');
+  // The outcome of a blow stays up long enough to read, whatever comes next.
+  await jab.click();
+  await time();
+  await gym.locator('.die').waitFor();
+  const read = await gym.locator('.roll').textContent();
+  await host.waitForTimeout(900);
+  assert.equal(await gym.locator('.roll').textContent(), read);
+  assert.ok(await host.evaluate(() => Boolean(document.activeElement?.closest('.sheet'))), 'the keyboard stays with the bout');
+  await gym.getByRole('button', { name: 'Bow out' }).click();
+  await gym.getByRole('region', { name: 'Shadows' }).waitFor();
+  await gym.getByRole('button', { name: 'Close Martial hall' }).click();
+  await host.setViewportSize({ width: 1280, height: 800 });
+  pupil.ws.close();
+
+  // A ready-made building can be added to any street.
+  await host.getByRole('button', { name: 'Menu' }).click();
+  await host.getByRole('button', { name: 'Streets', exact: true }).click();
+  await host.locator('.list li:not(.building)', { hasText: 'Old Street' }).getByRole('button', { name: 'Add building' }).click();
+  await host.getByLabel('Building on').selectOption('hall');
+  await shot(host, '58-new-building');
+  await host.getByRole('button', { name: 'Lay it out' }).click();
+  await host.locator('.builder').waitFor();
+  await shot(host, '59-new-hall');
+  await host.getByRole('button', { name: 'Close builder' }).click();
+  await host.locator('.builder').waitFor({ state: 'detached' });
 
   step('each street is its own chat room, and there are at most five');
   const menu = async (item: string) => { await host.getByRole('button', { name: 'Menu' }).click(); await host.getByRole('button', { name: item }).click(); };

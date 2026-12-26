@@ -1,4 +1,5 @@
 import type { BoardKind, Match, Move } from './boards.ts';
+import type { Blow, Bout, Fighter, Stat, Tech } from './fight.ts';
 import type { Gesture } from './gesture.ts';
 import type { Look } from './look.ts';
 
@@ -33,7 +34,24 @@ export type ClientMsg =
   /** Challenges someone to rock-paper-scissors, or answers their challenge. A hand of -1 declines. */
   | { t: 'duel'; to: string; hand: number }
   | { t: 'scores' }
-  | ({ t: 'board' } & BoardMsg);
+  | ({ t: 'board' } & BoardMsg)
+  | ({ t: 'hall' } & HallMsg);
+
+/** The martial hall. `beat` is the bout's own count, so a late or repeated message can't act twice. */
+export type HallMsg =
+  /** Quitting gives up a bout, or puts away one that has finished. */
+  | { go: 'look' | 'quit' }
+  | { go: 'fight'; foe: string }
+  | { go: 'strike'; beat: number; tech: Tech; x: number }
+  | { go: 'block'; beat: number; x: number }
+  | { go: 'train'; stat: Stat };
+/** Someone who trains here. Their shadow can be fought whether or not they are around. */
+export type Rival = { id: string; name: string; look: Look; level: number };
+export type HallState = {
+  me: Fighter; bout: (Bout & { who: { id: string; name: string; look: Look | null } }) | null;
+  /** What just happened, and what a finished bout was worth. */
+  blow?: Blow; gain?: { xp: number; levels: number }; rivals?: Rival[];
+};
 
 /** Board games. `n` is how many moves have been made, so a late or repeated message can't play twice. */
 export type BoardMsg =
@@ -44,9 +62,9 @@ export type BoardMsg =
   | { go: 'cancel' | 'close'; id: number }
   | ({ go: 'move'; id: number; n: number } & Move);
 
-export const GAMES = ['dice', 'fish', 'riddle', 'claw', 'duel', 'xiangqi', 'chess'] as const;
+export const GAMES = ['dice', 'fish', 'riddle', 'claw', 'duel', 'xiangqi', 'chess', 'spar'] as const;
 export type GameId = (typeof GAMES)[number];
-/** `best` is the length of the longest catch, for fishing. */
+/** `best` is the length of the longest catch for fishing, and the level reached for the martial hall. */
 export type Score = { game: GameId; name: string; wins: number; best: number };
 
 export type ServerMsg =
@@ -76,7 +94,8 @@ export type ServerMsg =
   | { t: 'matches'; list: Match[] }
   /** A board game changed because of what `by` did. */
   | { t: 'match'; match: Match; by: string }
-  | { t: 'unmatch'; id: number };
+  | { t: 'unmatch'; id: number }
+  | ({ t: 'hall' } & HallState);
 
 /** What the Worker hands to the room after Supabase has vouched for the caller. */
 export type Admission = { id: string; name: string; host: boolean; look: Look; x: number; y: number };

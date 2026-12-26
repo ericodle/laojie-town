@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { dragHandle, handles, renderCharacter } from '../src/art/character.ts';
 import { renderProp } from '../src/art/props.ts';
-import { harbor, oldStreet, teahouseInterior } from '../src/game/templates.ts';
+import { harbor, martialHall, oldStreet, teahouseInterior } from '../src/game/templates.ts';
 import { PROP_KINDS, propDef, TILE, tileIndex } from '../src/shared/catalog.ts';
 import { text } from '../src/shared/clean.ts';
 import { BUILTIN_GESTURES, cleanGesture, cleanPose, duration, FACINGS, MAX_FRAMES, mirrorPose, POSE_KEYS, POSE_LIMITS, REST, samplePose } from '../src/shared/gesture.ts';
@@ -60,7 +60,7 @@ function reachable(p: Place): Set<number> {
 }
 
 describe('places', () => {
-  it.each([['old street', oldStreet(B)], ['harbor', harbor(B)], ['teahouse', teahouseInterior(A)]])('%s survives storage and connects its arrival point to every portal', (_n, p) => {
+  it.each([['old street', oldStreet(B, A)], ['harbor', harbor(B)], ['teahouse', teahouseInterior(A)], ['martial hall', martialHall(A)]])('%s survives storage and connects its arrival point to every portal', (_n, p) => {
     expect(readPlace(JSON.parse(JSON.stringify(packPlace(p))))).toEqual(p);
     expect(JSON.stringify(packPlace(p)).length).toBeLessThan(60000);
     const open = reachable(p);
@@ -88,7 +88,7 @@ describe('places', () => {
     expect(blocked(m, at.x, at.y)).toBe(false);
   });
   it('arrives beside the portal that leads back, not inside it', () => {
-    const p = oldStreet(B), at = arrival(p, buildMask(p), B);
+    const p = oldStreet(B, A), at = arrival(p, buildMask(p), B);
     expect(portalAt(p, at.x, at.y)).toBeNull();
     expect(Math.hypot(at.x - 19.5 * TILE, at.y - 13.5 * TILE)).toBeLessThan(2.5 * TILE);
   });

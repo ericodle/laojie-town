@@ -46,7 +46,7 @@ await account('player', 'Player', invite.ok ? ((await invite.json()) as string) 
 const count = execFileSync('psql', [DB, '-qAtc', 'select count(*) from places'], { encoding: 'utf8' }).trim();
 if (count === '0') {
   const street = randomUUID();
-  const rows = THEMES[0].make(street, randomUUID()).map(({ place, ...p }) => ({ ...p, is_published: true, data: packPlace(place) }));
+  const rows = THEMES[0].make(street, randomUUID).map(({ place, ...p }) => ({ ...p, is_published: true, data: packPlace(place) }));
   await must('Building the town', await call('/rest/v1/places', rows, token));
   await must('Choosing the home place', await call('/rest/v1/rpc/set_home', { place: street }, token));
   console.log('Built the starter town.');

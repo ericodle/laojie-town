@@ -36,9 +36,9 @@ export const tileIndex = (id: string): number => TILES.findIndex((t) => t.id ===
 export type Box = readonly [number, number, number];
 export type SignSpec = { x: number; y: number; w: number; h: number; vertical?: boolean; ink: string; max: number };
 
-export type AnimId = 'sip' | 'eat' | 'pet' | 'pet-dog' | 'pat-statue' | 'pray' | 'play' | 'drum' | 'mail' | 'browse' | 'cheer' | 'fish';
+export type AnimId = 'sip' | 'eat' | 'pet' | 'pet-dog' | 'pat-statue' | 'pray' | 'play' | 'drum' | 'mail' | 'browse' | 'cheer' | 'fish' | 'spar';
 /** A short action. `turn` is where the character looks: at the camera, sideways, or at the thing itself. */
-export type Act = { label: string; anim: AnimId; turn: 'camera' | 'side' | 'toward'; item?: Look['held']; emote?: string; /** Show the emote over the scenery instead. */ there?: number; /** Starts a game. */ game?: 'dice' | 'claw' | 'riddle' | 'board' };
+export type Act = { label: string; anim: AnimId; turn: 'camera' | 'side' | 'toward'; item?: Look['held']; emote?: string; /** Show the emote over the scenery instead. */ there?: number; /** Starts a game. */ game?: 'dice' | 'claw' | 'riddle' | 'board' | 'hall' };
 /** Seat position from the prop's left edge, its height above the ground, and the facing. */
 export type Seat = { x: number; h: number; f: 0 | 1 | 3 };
 export type Use =
@@ -107,6 +107,8 @@ export const PROPS = {
   shelf: { name: 'Shelf', group: 'Indoor', w: 32, h: 44, solid: [[0, 4, 1]], variants: ['Books', 'Tea jars', 'Souvenirs'], use: { kind: 'act', acts: [{ label: '翻翻書', anim: 'browse', turn: 'toward', emote: '📖' }, { label: '聞聞茶香', anim: 'browse', turn: 'toward', emote: '🍃' }, { label: '看看紀念品', anim: 'browse', turn: 'toward', emote: '🎁' }] } },
   teatable: { name: 'Tea table', group: 'Indoor', w: 40, h: 24, solid: [[0, 5, 2]], steam: [18, 6], use: { kind: 'sit', label: '坐下喝茶', seats: [{ x: -4, h: 4, f: 1 }, { x: 44, h: 4, f: 3 }], then: { label: '喝口茶', anim: 'sip', turn: 'side', item: 'tea-cup', emote: '🍵' } } },
   arcade: { name: 'Arcade cabinet', group: 'Indoor', w: 20, h: 38, solid: [[0, 2, 1]], tint: '#4a63b3', glow: [[10, 14, 18, '#8fd9ff']], use: { kind: 'act', acts: [{ label: '玩一局', anim: 'play', turn: 'toward', emote: '🕹️' }] } },
+  dummy: { name: 'Wooden dummy', group: 'Indoor', w: 24, h: 44, solid: [[0, 3, 1]], tint: '#a8713f', use: { kind: 'act', acts: [{ label: '練武過招', anim: 'spar', turn: 'toward', emote: '🥋', game: 'hall' }] } },
+  weapons: { name: 'Weapon rack', group: 'Indoor', w: 40, h: 44, solid: [[0, 5, 1]] },
   screen: { name: 'Folding screen', group: 'Indoor', w: 48, h: 40, solid: [[0, 6, 1]], tint: '#3f8f78' },
 } as const satisfies Record<string, PropDef>;
 

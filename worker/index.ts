@@ -2,6 +2,7 @@ import { DurableObject } from 'cloudflare:workers';
 import { dict, int, text, uuid } from '../src/shared/clean.ts';
 import { beats, biteAfter, fillClaw, grab, HANDS, HOOKED_MS, LAG_MS, landFish, RIDDLE_MS, RIDDLES, solves, throwDice, chance, type Toy } from './games.ts';
 import { begin, BOARD_KINDS, canClose, isWaitingFor, playMove, PROMOTIONS, type Match, type Seated, type Side } from '../src/shared/boards.ts';
+import { HALL_TABLE, visitHall } from './hall.ts';
 import { cleanGesture } from '../src/shared/gesture.ts';
 import { isHeld, isRide, parseSpot } from '../src/shared/interact.ts';
 import { cleanLook } from '../src/shared/look.ts';
@@ -155,6 +156,7 @@ export class Room extends DurableObject<Env> {
     ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS claws (who TEXT PRIMARY KEY, toys TEXT NOT NULL)');
     // `data` holds the whole game; the other columns are only there to find it by.
     ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS matches (id INTEGER PRIMARY KEY AUTOINCREMENT, a TEXT, b TEXT, over INTEGER NOT NULL DEFAULT 0, /* when it ended */ data TEXT NOT NULL)');
+    ctx.storage.sql.exec(HALL_TABLE);
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair(PING, PONG));
   }
 
@@ -186,7 +188,7 @@ export class Room extends DurableObject<Env> {
   /** Closes the place to visitors, and forgets what was said there if it is gone for good. */
   shut(gone: boolean): void {
     for (const ws of this.ctx.getWebSockets()) if (gone || !(ws.deserializeAttachment() as Player | null)?.host) ws.close(CLOSE.shut, 'This place has closed');
-    if (gone) for (const table of ['chat', 'scores', 'duels', 'riddle', 'claws', 'matches']) this.ctx.storage.sql.exec(`DELETE FROM ${table}`);
+    if (gone) for (const table of ['chat', 'scores', 'duels', 'riddle', 'claws', 'matches', 'fighters']) this.ctx.storage.sql.exec(`DELETE FROM ${table}`);
   }
 
   /** The host has saved new scenery, from wherever they are. */
@@ -267,6 +269,17 @@ export class Room extends DurableObject<Env> {
         // Starting and joining count as turns at a game, so nobody can fill the chat with them.
         if (this.#allow(me.id, msg.go === 'new' || msg.go === 'join' ? 'game' : 'act')) this.#board(ws, me, msg); else this.#send(ws, { t: 'note', text: 'One moment. Give the others a turn.' });
         return;
+      case 'hall': {
+        if (!this.#allow(me.id, msg.go === 'fight' ? 'game' : 'act')) return this.#send(ws, { t: 'note', text: 'Catch your breath for a moment.' });
+        const visit = visitHall(this.ctx.storage.sql, me, msg);
+        if (!visit) return;
+        this.#send(ws, { t: 'hall', ...visit.reply });
+        if (visit.won) this.#score(me, 'spar', visit.reply.me.level);
+        // A level can come from a loss as well.
+        else if (visit.reply.gain) this.ctx.storage.sql.exec("UPDATE scores SET best = max(best, ?) WHERE who = ? AND game = 'spar'", visit.reply.me.level, me.id);
+        if (visit.news) this.#tell(me, 'spar', '🥋', visit.news);
+        return;
+      }
       case 'dice': case 'riddle': case 'fish': case 'claw': case 'duel': case 'scores':
         // Finishing a turn is free: starting it already counted.
         if ((msg.t === 'fish' && msg.go === 'reel' && this.#casts.has(me.id)) || (msg.t === 'claw' && typeof msg.x === 'number' && this.#toys(me.id)) || this.#allow(me.id, 'game')) this.#game(ws, me, msg); else this.#send(ws, { t: 'note', text: 'One moment. Give the others a turn.' });

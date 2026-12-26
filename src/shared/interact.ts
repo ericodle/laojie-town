@@ -115,6 +115,10 @@ const ANIMS: Record<AnimId, Both> = {
   drum: same(anim(...[0, 1, 2, 3, 4].flatMap(() => [key(130, { la: 150, ra: 70, mouth: 1 }), key(130, { la: 70, ra: 150, mouth: 2 })]), key(400, { la: 160, ra: 160, eyes: 2, mouth: 2 }))),
   mail: same(anim(key(260, { ra: 60 }), key(300, { ra: 96 }), key(300, { ra: 84, rf: 10 }), key(700, { la: 60, lf: -100, ra: 20, eyes: 2, mouth: 1 }))),
   browse: same(anim(key(500, { ra: 100, tilt: 6 }), key(500, { ra: 130, tilt: -6 }), key(700, { la: 44, lf: -100, ra: 44, rf: -100, tilt: 8 }), key(500, { ra: 100, eyes: 2, mouth: 1 }))),
+  spar: {
+    front: anim(...[0, 1, 2].flatMap(() => [key(150, { y: 2, la: 40, lf: -100, ra: 96, rf: 0, ll: 16, rl: 16 }), key(150, { y: 2, la: 96, lf: 0, ra: 40, rf: -100, ll: 16, rl: 16 })]), key(320, { y: 1, ra: 60, rf: -90, la: 60, lf: -90, rl: 70, mouth: 2 }), key(400, { y: 2, la: 44, lf: -110, ra: 44, rf: -110 })),
+    side: anim(...[0, 1, 2].flatMap(() => [key(150, { x: 2, la: 40, lf: 90, ra: 90, rf: 0, ll: 24, rl: -16 }), key(150, { x: 2, la: 90, lf: 0, ra: 40, rf: 90, ll: 24, rl: -16 })]), key(320, { lean: -16, la: 40, lf: 80, ra: 20, rf: 60, rl: 88, ll: -6, mouth: 2 }), key(400, { la: 50, lf: 70, ra: 34, rf: 80 })),
+  },
   fish: { front: loop(key(900, { ra: 62, rf: 12 }), key(900, { ra: 66, rf: 12, y: 1 })), side: loop(key(900, { ra: 62, rf: 14, la: 40, lf: 40 }), key(900, { ra: 66, rf: 14, la: 44, lf: 40, y: 1 })) },
   cheer: same(anim(key(160, { y: 2 }), key(260, { y: -8, la: 160, ra: 150, eyes: 2, mouth: 2 }), key(160, { y: 1, ra: 140, eyes: 2, mouth: 2 }), key(260, { y: -8, la: 160, ra: 150, eyes: 2, mouth: 2 }), key(900, { ra: 120, eyes: 2, mouth: 1 }))),
 };

@@ -1,10 +1,8 @@
 import { Fragment } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
-import { THEMES } from '../game/templates.ts';
+import { BUILDINGS, THEMES } from '../game/templates.ts';
 import * as api from '../lib/api.ts';
 import type { PlaceDoc, PlaceInfo, Profile } from '../lib/api.ts';
-import { tileIndex } from '../shared/catalog.ts';
-import { emptyPlace } from '../shared/place.ts';
 import { Problem, Sheet, useTask } from './bits.tsx';
 
 export const MAX_STREETS = 5;
@@ -13,7 +11,7 @@ const MAX_BUILDINGS = 8;
 /** Lays out a ready-made street and returns its id. The first one becomes the town's front door. */
 export async function buildStreet(theme = THEMES[0], name = theme.name, first = false): Promise<string> {
   const id = api.newId();
-  await api.createPlaces(theme.make(id, api.newId()).map((p) => ({ ...p, name: p.id === id ? name : p.name, published: true, home: false })));
+  await api.createPlaces(theme.make(id, api.newId).map((p) => ({ ...p, name: p.id === id ? name : p.name, published: true, home: false })));
   if (first) await api.makeHome(id);
   return id;
 }
@@ -33,8 +31,21 @@ function NewStreet({ onBuilt }: { onBuilt: (id: string) => Promise<void> }) {
   );
 }
 
+function NewBuilding({ street, onDraft, onCancel }: { street: PlaceInfo; onDraft: (d: PlaceDoc) => void; onCancel: () => void }) {
+  const [kind, setKind] = useState(BUILDINGS[0]);
+  const draft = () => onDraft({ id: api.newId(), name: kind === BUILDINGS[0] ? 'New building' : kind.name, description: kind === BUILDINGS[0] ? '' : kind.description, published: kind !== BUILDINGS[0], home: false, street: street.id, place: kind.make(street.id, Array.from(street.name).slice(0, 24).join('')) });
+  return (
+    <form class="form" onSubmit={(e) => { e.preventDefault(); draft(); }}>
+      <label>Building on {street.name}<select value={kind.id} onChange={(e) => setKind(BUILDINGS.find((b) => b.id === e.currentTarget.value) ?? BUILDINGS[0])}>{BUILDINGS.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label>
+      <p class="hint">{kind.description} Once it’s saved, edit {street.name} and add a portal where its door should be.</p>
+      <div class="row"><button class="primary">Lay it out</button><button type="button" onClick={onCancel}>Never mind</button></div>
+    </form>
+  );
+}
+
 export function Places({ places, here, host, reload, onGo, onEdit, onClose }: { places: PlaceInfo[]; here: string | null; host: boolean; reload: () => Promise<void>; onGo: (id: string) => void; onEdit: (d: PlaceDoc) => void; onClose: () => void }) {
   const [adding, setAdding] = useState(false);
+  const [plot, setPlot] = useState<string | null>(null);
   const task = useTask();
   useEffect(() => { void task.run(async () => { await reload(); if (host) await api.closeRooms(); }); }, []);
   const streets = places.filter((p) => !p.street);
@@ -51,7 +62,7 @@ export function Places({ places, here, host, reload, onGo, onEdit, onClose }: { 
         {p.id === here ? <span class="tag">You’re here</span> : <button onClick={() => onGo(p.id)}>Go</button>}
         {host && <>
           <button disabled={task.busy} onClick={() => edit(p.id)}>Edit</button>
-          {!p.street && inside(p.id).length < MAX_BUILDINGS && <button onClick={() => onEdit({ id: api.newId(), name: 'New building', description: '', published: false, home: false, street: p.id, place: emptyPlace(20, 16, tileIndex('plank')) })}>Add building</button>}
+          {!p.street && inside(p.id).length < MAX_BUILDINGS && <button onClick={() => { setAdding(false); setPlot(p.id); }}>Add building</button>}
           {!p.home && !p.street && <button disabled={task.busy} onClick={() => task.run(async () => { await api.makeHome(p.id); await reload(); })}>Set as home</button>}
           {!p.home && p.id !== here && !inside(p.id).some((b) => b.id === here) && <button disabled={task.busy} onClick={() => remove(p)}>Delete</button>}
         </>}
@@ -59,8 +70,9 @@ export function Places({ places, here, host, reload, onGo, onEdit, onClose }: { 
     </li>
   );
   return (
-    <Sheet title="Streets" onClose={onClose} actions={host && !adding && <button class="primary" disabled={streets.length >= MAX_STREETS} onClick={() => setAdding(true)}>New street</button>}>
+    <Sheet title="Streets" onClose={onClose} actions={host && !adding && <button class="primary" disabled={streets.length >= MAX_STREETS} onClick={() => { setPlot(null); setAdding(true); }}>New street</button>}>
       {adding && <NewStreet onBuilt={async (id) => { await reload(); onGo(id); }} />}
+      {plot && streets.filter((s) => s.id === plot).map((s) => <NewBuilding key={s.id} street={s} onDraft={onEdit} onCancel={() => setPlot(null)} />)}
       <Problem text={task.error} />
       <p class="hint">Every street has its own crowd and its own chat.{host && ` You have ${streets.length} of ${MAX_STREETS}.`}</p>
       <ul class="list">{streets.map((s) => <Fragment key={s.id}>{row(s)}{inside(s.id).map(row)}</Fragment>)}</ul>

@@ -49,9 +49,11 @@ export type GameEvents = {
   claw: () => void;
   /** They sat down at a chess table, or are looking over someone's shoulder. */
   board: () => void;
+  /** They stepped up to a wooden dummy in the martial hall. */
+  hall: () => void;
 };
 
-export type GameMsg = Extract<ServerMsg, { t: 'game' | 'claw' | 'grabbed' | 'riddle' | 'duel' | 'note' | 'scores' | 'matches' | 'match' | 'unmatch' }>;
+export type GameMsg = Extract<ServerMsg, { t: 'game' | 'claw' | 'grabbed' | 'riddle' | 'duel' | 'note' | 'scores' | 'matches' | 'match' | 'unmatch' | 'hall' }>;
 
 export type Self = { id: string; name: string; host: boolean; look: Look };
 
@@ -111,7 +113,7 @@ export class Game {
   chat(text: string): boolean { return this.#net.send({ t: 'chat', text }); }
   unchat(id: number): void { this.#net.send({ t: 'unchat', id }); }
   kick(id: string): void { this.#net.send({ t: 'kick', id }); }
-  play(m: Extract<ClientMsg, { t: 'claw' | 'duel' | 'scores' | 'board' }>): boolean { return this.#net.send(m); }
+  play(m: Extract<ClientMsg, { t: 'claw' | 'duel' | 'scores' | 'board' | 'hall' }>): boolean { return this.#net.send(m); }
 
   /** Uses whatever is closest: the action behind the E key and the on-screen button. */
   use(): void {
@@ -133,7 +135,7 @@ export class Game {
     this.#flush(0, 0);
     // Shown at once; the room replies only if someone else got there first.
     if (this.#net.send({ t: 'use', spot })) this.#used(me, spot);
-    if (game === 'claw') this.#on.claw(); else if (game === 'board') this.#on.board(); else if (game) this.#net.send({ t: game });
+    if (game === 'claw') this.#on.claw(); else if (game === 'board') this.#on.board(); else if (game === 'hall') this.#on.hall(); else if (game) this.#net.send({ t: game });
     // Turning to face it is implied by the spot; announcing it as a move would stand us up again.
     this.#sent.f = me.f;
     this.#look(true);
