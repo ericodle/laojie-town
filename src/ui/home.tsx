@@ -24,7 +24,7 @@ export function Help() {
 export function Home({ profile, onProfile, onEnter }: { profile: Profile; onProfile: (p: Profile) => void; onEnter: (place: string) => void }) {
   const { host } = profile;
   const [places, setPlaces] = useState<PlaceInfo[] | null>(null);
-  const [around, setAround] = useState<Record<string, string[]>>({});
+  const [around, setAround] = useState<Awaited<ReturnType<typeof api.whoIsOut>>>({ names: {}, turns: {} });
   const [town, setTown] = useState<{ friends: number; invited: number } | null>(null);
   const [panel, setPanel] = useState<Panel>(null);
   const [editing, setEditing] = useState<PlaceDoc | null>(null);
@@ -55,7 +55,8 @@ export function Home({ profile, onProfile, onEnter }: { profile: Profile; onProf
   const streets = places?.filter((p) => !p.street) ?? [];
   const last = remembered('laojie:place');
   const first = places?.find((p) => p.id === last) ?? streets.find((p) => p.home) ?? streets[0];
-  const inside = (s: PlaceInfo) => (places ?? []).filter((p) => p.id === s.id || p.street === s.id).flatMap((p) => around[p.id] ?? []);
+  const inside = (s: PlaceInfo) => (places ?? []).filter((p) => p.id === s.id || p.street === s.id).flatMap((p) => around.names[p.id] ?? []);
+  const waiting = (places ?? []).filter((p) => around.turns[p.id]);
 
   return (
     <main class="front"><Backdrop />
@@ -73,6 +74,10 @@ export function Home({ profile, onProfile, onEnter }: { profile: Profile; onProf
         </>}
         {first && <>
           <button class="primary big" onClick={() => onEnter(first.id)}>Enter {first.name}</button>
+          {waiting.length > 0 && <section aria-label="Your move">
+            <h2>Your move</h2>
+            <ul class="list">{waiting.map((p) => <li key={p.id}><div><b>{p.name}</b><p>{around.turns[p.id] === 1 ? 'A game is' : `${around.turns[p.id]} games are`} waiting for you</p></div><button aria-label={`Play at ${p.name}`} onClick={() => onEnter(p.id)}>Play</button></li>)}</ul>
+          </section>}
           <section aria-label="Streets">
             <h2>Out and about</h2>
             <ul class="list">{streets.map((s) => {

@@ -5,7 +5,7 @@ A small pixel-art town to wander with friends and family, modeled on Taiwan's ol
 - **Places:** hosts build streets, shops, and rooms in the browser and join them with portals. Edits appear live for whoever is there.
 - **Characters:** layered hair, faces, clothes, hats, bags, and things to hold, in any color, plus shirt art you draw yourself.
 - **Gestures:** pose a figure by dragging its joints, string poses into an animation, and share it with the town.
-- **Things to do:** ride scooters and bicycles, sit at a table, sip tea, pet the cats, play the claw machine, beat the drum, or sneak around on tiptoe.
+- **Things to do:** ride scooters and bicycles, sit at a table, sip tea, pet the cats, play the claw machine, play chess, beat the drum, or sneak around on tiptoe.
 - **Chat:** speech bubbles and history per place, with delete, mute, kick, and ban.
 - **App:** installs from the browser on desktop, Android, and iPhone. Built for browsers from about 2021 on (Chrome 96, Safari 15, Firefox 95).
 
@@ -84,8 +84,13 @@ Every street comes with things to do. Rules and scores live under **☰ → Game
 - **Lantern riddles** at any sign board, answered in the chat
 - **Claw machine**
 - **Rock, paper, scissors**: tap someone and choose your hand
+- **Xiangqi (象棋) and western chess** at a chess table
 
-The server throws the dice, picks the catch, and keeps riddle answers and hidden hands to itself. Fishing and the claw machine are tests of timing, so a script could still play those two perfectly.
+Board games have no clock. Sit down together, or make a move whenever you drop by: the game waits on the server, and the home screen says when it's your turn. Anyone can watch. Each person can have six games going in a place, and the last 20 finished ones stay on view. If someone never comes back, whoever is waiting can close the game without a result after 14 days, and the host can at any time.
+
+New teahouses come with a chess table. To add one to a place you already have, edit it and choose **Scenery → Food & shops → Chess table**. Games belong to the place rather than the table, so moving the table loses nothing, but deleting the place does.
+
+The server checks every move against the full rules, throws the dice, picks the catch, and keeps riddle answers and hidden hands to itself. Fishing and the claw machine are tests of timing, so a script could still play those two perfectly.
 
 ### Security notes
 

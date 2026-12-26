@@ -1,6 +1,6 @@
 import { ridePose, seatPose, withUpper } from '../art/character.ts';
 import { mirrorPose, samplePose, type Gesture, type Pose } from '../shared/gesture.ts';
-import { actOf, animOf, besideHead, findProp, FISHING, isRide, waterside, lookAt, nearest, pace, parseSpot, seatAt } from '../shared/interact.ts';
+import { actOf, animOf, besideHead, findProp, FISHING, isRide, waterside, lookAt, nearest, pace, parseSpot, seatAt, type Offer } from '../shared/interact.ts';
 import type { Look } from '../shared/look.ts';
 import { arrival, buildMask, portalAt, walk, type Mask, type Place, type Portal, type Prop } from '../shared/place.ts';
 import type { ClientMsg, ChatLine, Motion, Player, ServerMsg } from '../shared/protocol.ts';
@@ -47,9 +47,11 @@ export type GameEvents = {
   game: (m: GameMsg) => void;
   /** They stepped up to the claw machine. */
   claw: () => void;
+  /** They sat down at a chess table, or are looking over someone's shoulder. */
+  board: () => void;
 };
 
-export type GameMsg = Extract<ServerMsg, { t: 'game' | 'claw' | 'grabbed' | 'riddle' | 'duel' | 'note' | 'scores' }>;
+export type GameMsg = Extract<ServerMsg, { t: 'game' | 'claw' | 'grabbed' | 'riddle' | 'duel' | 'note' | 'scores' | 'matches' | 'match' | 'unmatch' }>;
 
 export type Self = { id: string; name: string; host: boolean; look: Look };
 
@@ -74,7 +76,7 @@ export class Game {
   #muted: Set<string>;
   /** Rides that are out with someone, so they are neither drawn nor solid where they were parked. */
   #away = new Set<Prop>();
-  #offer: { prop: Prop; spot: string } | null = null;
+  #offer: Offer | null = null;
   #offered: string | null = null;
   #looked = 0;
   /** Our own line in the water: when something bites, once the room has said. */
@@ -109,7 +111,7 @@ export class Game {
   chat(text: string): boolean { return this.#net.send({ t: 'chat', text }); }
   unchat(id: number): void { this.#net.send({ t: 'unchat', id }); }
   kick(id: string): void { this.#net.send({ t: 'kick', id }); }
-  play(m: Extract<ClientMsg, { t: 'claw' | 'duel' | 'scores' }>): boolean { return this.#net.send(m); }
+  play(m: Extract<ClientMsg, { t: 'claw' | 'duel' | 'scores' | 'board' }>): boolean { return this.#net.send(m); }
 
   /** Uses whatever is closest: the action behind the E key and the on-screen button. */
   use(): void {
@@ -117,6 +119,7 @@ export class Game {
     const held = parseSpot(me.spot);
     if (held && me.prop) {
       const act = actOf(held.use, me.prop.v);
+      if (act?.game === 'board') return this.#on.board();
       if (!act) { this.#hold(me, null); this.#net.send({ t: 'use', spot: null }); } else if (!me.act) { this.#act(me, act, me.prop); this.#net.send({ t: 'use', spot: me.spot }); }
       this.#look(true);
       return;
@@ -124,12 +127,13 @@ export class Game {
     if (this.#line) return this.#reel();
     if (me.act) return;
     if (!this.#offer) return this.#cast();
-    const { prop, spot } = this.#offer;
+    const { prop, spot, watch } = this.#offer;
+    if (watch) return this.#on.board();
     const { game } = actOf(propDef(prop.k).use!, prop.v) ?? {};
     this.#flush(0, 0);
     // Shown at once; the room replies only if someone else got there first.
     if (this.#net.send({ t: 'use', spot })) this.#used(me, spot);
-    if (game === 'claw') this.#on.claw(); else if (game) this.#net.send({ t: game });
+    if (game === 'claw') this.#on.claw(); else if (game === 'board') this.#on.board(); else if (game) this.#net.send({ t: game });
     // Turning to face it is implied by the spot; announcing it as a move would stand us up again.
     this.#sent.f = me.f;
     this.#look(true);
@@ -237,7 +241,7 @@ export class Game {
     else {
       const taken = new Set([...this.#others.values()].flatMap((a) => (a.spot ? [a.spot] : [])));
       this.#offer = nearest(this.#scene.place, me.x, me.y, taken);
-      if (this.#offer) { const u = propDef(this.#offer.prop.k).use!; label = u.kind === 'act' ? actOf(u, this.#offer.prop.v)!.label : u.label; } else if (waterside(this.#scene.place, me.x, me.y) >= 0) label = FISHING.label;
+      if (this.#offer) { const u = propDef(this.#offer.prop.k).use!; label = this.#offer.watch ? '看棋' : u.kind === 'act' ? actOf(u, this.#offer.prop.v)!.label : u.label; } else if (waterside(this.#scene.place, me.x, me.y) >= 0) label = FISHING.label;
     }
     if (label !== this.#offered) { this.#offered = label; this.#on.offer(label); }
   }

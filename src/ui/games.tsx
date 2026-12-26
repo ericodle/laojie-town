@@ -14,6 +14,8 @@ const GUIDE: Record<GameId, { name: string; how: string; unit: string }> = {
   riddle: { name: '🏮 Lantern riddles', how: 'Light one at any sign board. The first person to answer in the chat wins.', unit: 'solved' },
   claw: { name: '🕹️ Claw machine', how: 'Drop the claw when it is right over a prize.', unit: 'won' },
   duel: { name: '✊ Rock, paper, scissors', how: 'Tap someone and choose your hand. They choose without seeing yours.', unit: 'won' },
+  xiangqi: { name: '🐘 Xiangqi', how: 'At a chess table. Take as long as you like over each move, and come back to it any day.', unit: 'won' },
+  chess: { name: '♞ Western chess', how: 'At the same tables, with the same patience.', unit: 'won' },
 };
 
 export function GameBoard({ rows, onClose }: { rows: Score[] | null; onClose: () => void }) {

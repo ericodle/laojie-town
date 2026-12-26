@@ -34,6 +34,12 @@ describe('using scenery', () => {
     expect(nearest(p, 85, 88, new Set([spotOf(bench, 0), spotOf(bench, 1)]))).toBeNull();
     expect(nearest(p, 85, 140, none)).toBeNull();
   });
+  it('lets people watch a chess table once both stools are taken', () => {
+    const p = emptyPlace(20, 20), table = prop('chesstable', 80, 80);
+    p.props.push(table);
+    expect(nearest(p, 85, 88, none)).toEqual({ prop: table, spot: spotOf(table, 0) });
+    expect(nearest(p, 85, 88, new Set([spotOf(table, 0), spotOf(table, 1)]))).toMatchObject({ prop: table, watch: true });
+  });
   it('mirrors seats along with the scenery', () => {
     expect(seatAt(prop('table', 0, 0), 0)).toMatchObject({ x: 5, f: 1 });
     expect(seatAt(prop('table', 0, 0, true), 0)).toMatchObject({ x: 34, f: 3 });

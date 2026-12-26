@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { chromium, devices, type BrowserContext, type Page } from 'playwright';
 import { local, town } from '../town.config.ts';
+import type { Match } from '../src/shared/boards.ts';
 import { RIDDLES } from '../worker/games.ts';
 
 const PORT = 4199;
@@ -500,6 +501,133 @@ try {
   await host.waitForTimeout(300);
   await shot(host, '31-scores');
   await host.getByRole('button', { name: 'Close Games' }).click();
+
+  step('chess and xiangqi at the teahouse, with no hurry');
+  const parlor = sql(`select id from places where street = '${street}'`);
+  const desk1 = JSON.parse(sql(`select p from places, jsonb_array_elements(data->'props') p where id = '${parlor}' and p->>'k' = 'chesstable'`)) as { x: number; y: number };
+  sql(`update places set data = jsonb_set(data, '{spawn}', '{"x":${Math.floor((desk1.x + 8) / 16)},"y":${Math.floor((desk1.y + 12) / 16)}}') where id = '${parlor}'`);
+  const visit = async () => {
+    await host.getByRole('button', { name: 'Menu' }).click();
+    await host.getByRole('button', { name: 'Streets', exact: true }).click();
+    await host.locator('.list li.building', { hasText: 'Teahouse' }).first().getByRole('button', { name: 'Go', exact: true }).click();
+    await host.locator('.where', { hasText: 'Teahouse' }).waitFor();
+  };
+  await visit();
+  const foe = await ming.enter(parlor);
+  foe.send({ t: 'board', go: 'list' });
+  await use.filter({ hasText: '坐下下棋' }).click();
+  await foe.wait('sitting at the board', (x) => x.t === 'use' && String(x.spot).startsWith('chesstable:'));
+  await host.getByRole('button', { name: 'New xiangqi game' }).click();
+  await foe.wait('the open game', (x) => x.t === 'match');
+  const matches = () => foe.got.filter((x) => x.t === 'match').map((x) => x.match as Match);
+  const now = (id: number) => matches().filter((o) => o.id === id).pop()!;
+  /** Plays for whichever side the network-only player has. */
+  const reply = (id: number, w: number, h: number) => (name: string) => {
+    const sq = (s: string) => (h - Number(s.slice(1))) * w + s.charCodeAt(0) - 97;
+    const [a, b] = name.split(' ');
+    foe.send({ t: 'board', go: 'move', id, n: now(id).moves, from: sq(a), to: sq(b) });
+  };
+  const tap = async (move: string) => { const [a, b] = move.split(' ').map((s) => host.locator(`.board [data-at="${s}"]`)); await a.click(); await b.and(host.locator('.goal')).waitFor(); await shot(host, '46-picked-up'); await b.click(); };
+  const x = matches()[0].id;
+  foe.send({ t: 'board', go: 'join', id: x });
+  await until('the second seat', () => !now(x).seats.includes(null));
+  const outsider = await (await bot('Watcher')).enter(parlor);
+  outsider.send({ t: 'board', go: 'list' });
+  await outsider.wait('the list', (o) => o.t === 'matches' && o.list.length === 1);
+  const ahead = now(x).seats[0]!.id === mei;
+  await host.getByRole('button', { name: ahead ? 'Play' : 'Look', exact: true }).click();
+  // The room refuses moves out of turn, from people who aren't playing, and against the rules.
+  outsider.send({ t: 'board', go: 'move', id: x, n: 0, from: 64, to: 67 });
+  outsider.send({ t: 'board', go: 'resign', id: x });
+  outsider.send({ t: 'board', go: 'close', id: x });
+  const answer1 = reply(x, 9, 10);
+  if (ahead) { answer1('h8 e8'); await tap('h3 e3'); } else { answer1('a1 a5'); await foe.wait('the refusal', (o) => o.t === 'note' && /isn’t allowed/.test(o.text)); answer1('h3 e3'); }
+  await until('the first move', () => now(x).moves === 1);
+  if (ahead) answer1('h10 g8'); else await tap('h10 g8');
+  await until('the second move', () => now(x).moves === 2);
+  assert.equal(now(x).end, null);
+  await until('the board to show it', async () => (await host.locator('.board [data-at="g8"] .piece').count()) === 1);
+  await host.waitForTimeout(300);
+  await shot(host, '40-xiangqi');
+
+  // Everyone goes home in the middle of the game. The next move is made to an empty room.
+  if (ahead) { await tap('h1 g3'); await until('the third move', () => now(x).moves === 3); }
+  await host.getByRole('button', { name: 'Close Xiangqi' }).click();
+  await host.getByRole('button', { name: 'Menu' }).click();
+  await host.getByRole('button', { name: 'Home screen' }).click();
+  answer1(ahead ? 'b10 c8' : 'h1 g3');
+  await until('a move made alone', () => now(x).moves === (ahead ? 4 : 3));
+  foe.ws.close();
+  await host.reload();
+  await host.getByText('A game is waiting for you').waitFor();
+  await host.waitForTimeout(300);
+  await shot(host, '41-your-move');
+  await host.getByRole('button', { name: /^Play at / }).click();
+  await host.getByText('It’s your move in a game here.').waitFor();
+  await host.getByRole('button', { name: 'Menu' }).click();
+  await host.getByRole('button', { name: 'Chess and xiangqi' }).click();
+  await host.getByText('Your move. Take all the time you need.').waitFor();
+  const again = await ming.enter(parlor);
+  again.send({ t: 'board', go: 'list' });
+  await host.getByRole('button', { name: 'Resign' }).click();
+  await again.wait('the result', (o) => o.t === 'game' && o.game === 'xiangqi' && /^beat Mei at xiangqi by resignation/.test(o.text));
+
+  // Taking a game back is never mistaken for giving it up, and an offer of a draw outlives your own move.
+  const watcher = outsider.got;
+  const fresh = () => watcher.filter((o) => o.t === 'match' && o.match.id > x).pop()?.match as Match | undefined;
+  outsider.send({ t: 'board', go: 'new', kind: 'chess' });
+  await until('the watcher’s own game', () => Boolean(fresh()));
+  again.send({ t: 'board', go: 'join', id: fresh()!.id });
+  await until('it to begin', () => !fresh()!.seats.includes(null));
+  outsider.send({ t: 'board', go: 'cancel', id: fresh()!.id });
+  await outsider.wait('being told it is on', (o) => o.t === 'note' && /just joined/.test(o.text));
+  const [opener, answerer] = fresh()!.seats[0]!.id === ming.id ? [again, outsider] : [outsider, again];
+  opener.send({ t: 'board', go: 'draw', id: fresh()!.id });
+  opener.send({ t: 'board', go: 'move', id: fresh()!.id, n: 0, from: 52, to: 36 });
+  await until('the move', () => fresh()!.moves === 1);
+  assert.deepEqual([fresh()!.offer, fresh()!.end], [0, null]);
+  answerer.send({ t: 'board', go: 'close', id: fresh()!.id });
+  answerer.send({ t: 'board', go: 'accept', id: fresh()!.id });
+  await until('the draw', () => fresh()!.end !== null);
+  assert.deepEqual(fresh()!.end, { winner: -1, why: 'agreement' });
+
+  // Western chess to the end: the quickest mate there is, whichever side Mei has.
+  await host.getByRole('button', { name: 'All games' }).click();
+  await host.getByRole('button', { name: 'New western chess game' }).click();
+  const latest = () => again.got.filter((o) => o.t === 'match' && o.match.kind === 'chess').pop()!.match as Match;
+  await until('the chess game', () => latest().seats.some((s) => s?.id === mei));
+  again.send({ t: 'board', go: 'join', id: latest().id });
+  await until('the chess seat', () => !latest().seats.includes(null));
+  const white = latest().seats[0]!.id === mei;
+  await host.locator('.matches li', { hasText: 'Western chess' }).first().getByRole('button', { name: white ? 'Play' : 'Look', exact: true }).click();
+  for (const [i, move] of ['f2 f3', 'e7 e5', 'g2 g4', 'd8 h4'].entries()) {
+    if ((i % 2 === 0) === white) { await host.getByText('Your move. Take all').waitFor(); await tap(move); assert.ok(await host.evaluate(() => Boolean(document.activeElement?.closest('.sheet'))), 'the keyboard stays on the board'); } else {
+      const sq = (s: string) => (8 - Number(s[1])) * 8 + s.charCodeAt(0) - 97;
+      again.send({ t: 'board', go: 'move', id: latest().id, n: i, from: sq(move), to: sq(move.slice(3)) });
+    }
+    await until(`chess move ${i + 1}`, () => latest().moves === i + 1);
+    assert.equal(await host.locator('.toast').count(), 0, 'no reminders while looking at the board');
+    if (i === 1) { await host.waitForTimeout(300); await shot(host, '42-chess'); }
+  }
+  assert.deepEqual(latest().end, { winner: 1, why: 'checkmate' });
+  await host.getByText(/^(You win|Ming wins) by checkmate/).waitFor();
+  await host.getByRole('button', { name: 'All games' }).click();
+  await host.getByRole('region', { name: 'Finished' }).waitFor();
+  await host.waitForTimeout(300);
+  await shot(host, '43-games');
+  await host.getByRole('button', { name: 'Close Chess and xiangqi' }).click();
+  await host.setViewportSize({ width: 390, height: 844 });
+  await host.getByRole('button', { name: 'Menu' }).click();
+  await host.getByRole('button', { name: 'Chess and xiangqi' }).click();
+  await host.locator('.matches li', { hasText: 'Xiangqi' }).getByRole('button', { name: 'Look' }).click();
+  await host.waitForTimeout(300);
+  await shot(host, '44-xiangqi-phone');
+  await host.getByRole('button', { name: 'Close Xiangqi' }).click();
+  await host.setViewportSize({ width: 1280, height: 800 });
+  await host.waitForTimeout(300);
+  await shot(host, '45-table');
+  outsider.ws.close();
+  again.ws.close();
 
   step('each street is its own chat room, and there are at most five');
   const menu = async (item: string) => { await host.getByRole('button', { name: 'Menu' }).click(); await host.getByRole('button', { name: item }).click(); };

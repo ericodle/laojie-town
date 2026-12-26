@@ -1,6 +1,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { dict, int, text, uuid } from '../src/shared/clean.ts';
 import { beats, biteAfter, fillClaw, grab, HANDS, HOOKED_MS, LAG_MS, landFish, RIDDLE_MS, RIDDLES, solves, throwDice, chance, type Toy } from './games.ts';
+import { begin, BOARD_KINDS, canClose, isWaitingFor, playMove, PROMOTIONS, type Match, type Seated, type Side } from '../src/shared/boards.ts';
 import { cleanGesture } from '../src/shared/gesture.ts';
 import { isHeld, isRide, parseSpot } from '../src/shared/interact.ts';
 import { cleanLook } from '../src/shared/look.ts';
@@ -12,6 +13,8 @@ const PROTOCOL = 'laojie';
 const MAX_POS = SIZE.max * TILE;
 const MAX_MESSAGE = 8192;
 const KEEP_CHAT = 200;
+/** Board games have no time limit, so these keep forgotten ones from piling up. */
+const MATCHES = { each: 6, open: 60, finished: 20 } as const;
 const SECURE = { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' };
 /** Anything that isn't shaped like a token is turned away without troubling the database. */
 const JWT = /^[\w-]{10,2000}\.[\w-]{10,6000}\.[\w-]{10,2000}$/;
@@ -65,15 +68,23 @@ async function evict(request: Request, env: Env, ctx: ExecutionContext): Promise
   return new Response(null, { status: 204, headers: SECURE });
 }
 
-/** Who is out, for the home screen. The database lists only the places the caller may enter. */
+/** Who is out and which board games are waiting, for the home screen. The database lists only the places the caller may enter. */
 async function around(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
   const token = request.headers.get('authorization')?.replace(/^Bearer /, '') ?? '';
   if (!JWT.test(token)) return Response.json({ error: 'bad request' }, { status: 400, headers: SECURE });
   const res = await ask(env, token, 'places?select=id&limit=60');
   if (!res.ok) return Response.json({ error: 'not allowed' }, { status: res.status >= 500 ? 502 : 403, headers: SECURE });
   const places = (await res.json()) as { id: string }[];
-  const names = await Promise.all(places.map((p) => ctx.exports.Room.getByName(p.id).names()));
-  return Response.json(Object.fromEntries(places.map((p, i) => [p.id, names[i]])), { headers: SECURE });
+  // The database has just checked this token's signature, so what it says about its owner can be believed.
+  const me = uuid(claims(token).sub) ?? '';
+  const seen = await Promise.all(places.map((p) => ctx.exports.Room.getByName(p.id).glance(me)));
+  const turns = Object.fromEntries(places.flatMap((p, i) => (seen[i].turns ? [[p.id, seen[i].turns]] : [])));
+  return Response.json({ ...Object.fromEntries(places.map((p, i) => [p.id, seen[i].names])), turns }, { headers: SECURE });
+}
+
+/** Reads a token's contents without checking them. */
+function claims(token: string): Record<string, unknown> {
+  try { return dict(JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')))); } catch { return {}; }
 }
 
 /** Browsers hide HTTP errors on WebSocket upgrades, so refusals are sent as close codes instead. */
@@ -113,6 +124,12 @@ async function enter(request: Request, env: Env, ctx: ExecutionContext, url: URL
   return ctx.exports.Room.getByName(place).fetch('https://room/', { headers });
 }
 
+/** A board game as it is kept: what players see, plus the past positions the repetition rule needs. */
+type Stored = { match: Match; seen: string[] };
+
+/** What a connection remembers while the room sleeps. */
+type Kept = Player & { boards?: boolean };
+
 type Bucket = { tokens: number; at: number };
 /** `burst` at once, refilled at `rate` per second. `any` counts every message, valid or not. */
 const LIMITS = { act: { burst: 30, rate: 15 }, chat: { burst: 5, rate: 0.7 }, game: { burst: 6, rate: 0.6 }, any: { burst: 150, rate: 40 } } as const;
@@ -136,6 +153,8 @@ export class Room extends DurableObject<Env> {
     ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS riddle (one INTEGER PRIMARY KEY CHECK (one = 1), n INTEGER NOT NULL, open INTEGER NOT NULL)');
     // Kept on disk because someone alone can watch the claw swing for longer than the room stays awake.
     ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS claws (who TEXT PRIMARY KEY, toys TEXT NOT NULL)');
+    // `data` holds the whole game; the other columns are only there to find it by.
+    ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS matches (id INTEGER PRIMARY KEY AUTOINCREMENT, a TEXT, b TEXT, over INTEGER NOT NULL DEFAULT 0, /* when it ended */ data TEXT NOT NULL)');
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair(PING, PONG));
   }
 
@@ -154,8 +173,10 @@ export class Room extends DurableObject<Env> {
     return new Response(null, { status: 101, webSocket: client, headers: { 'sec-websocket-protocol': PROTOCOL } });
   }
 
-  names(): string[] {
-    return this.#players('').map((p) => p.name);
+  /** What the home screen shows about this place to one person. */
+  glance(who: string): { names: string[]; turns: number } {
+    const mine = this.ctx.storage.sql.exec<{ data: string }>('SELECT data FROM matches WHERE over = 0 AND (a = ? OR b = ?)', who, who).toArray();
+    return { names: this.#players('').map((p) => p.name), turns: mine.filter((r) => isWaitingFor((JSON.parse(r.data) as Stored).match, who)).length };
   }
 
   evict(id: string): void {
@@ -165,7 +186,7 @@ export class Room extends DurableObject<Env> {
   /** Closes the place to visitors, and forgets what was said there if it is gone for good. */
   shut(gone: boolean): void {
     for (const ws of this.ctx.getWebSockets()) if (gone || !(ws.deserializeAttachment() as Player | null)?.host) ws.close(CLOSE.shut, 'This place has closed');
-    if (gone) for (const table of ['chat', 'scores', 'duels', 'riddle', 'claws']) this.ctx.storage.sql.exec(`DELETE FROM ${table}`);
+    if (gone) for (const table of ['chat', 'scores', 'duels', 'riddle', 'claws', 'matches']) this.ctx.storage.sql.exec(`DELETE FROM ${table}`);
   }
 
   /** The host has saved new scenery, from wherever they are. */
@@ -242,6 +263,10 @@ export class Room extends DurableObject<Env> {
         if (me.host && id && id !== me.id) this.evict(id);
         return;
       }
+      case 'board':
+        // Starting and joining count as turns at a game, so nobody can fill the chat with them.
+        if (this.#allow(me.id, msg.go === 'new' || msg.go === 'join' ? 'game' : 'act')) this.#board(ws, me, msg); else this.#send(ws, { t: 'note', text: 'One moment. Give the others a turn.' });
+        return;
       case 'dice': case 'riddle': case 'fish': case 'claw': case 'duel': case 'scores':
         // Finishing a turn is free: starting it already counted.
         if ((msg.t === 'fish' && msg.go === 'reel' && this.#casts.has(me.id)) || (msg.t === 'claw' && typeof msg.x === 'number' && this.#toys(me.id)) || this.#allow(me.id, 'game')) this.#game(ws, me, msg); else this.#send(ws, { t: 'note', text: 'One moment. Give the others a turn.' });
@@ -321,6 +346,91 @@ export class Room extends DurableObject<Env> {
     }
   }
 
+  /** Board games wait on disk between moves, for as long as the players like. */
+  #board(ws: WebSocket, me: Player, msg: Record<string, unknown>): void {
+    const sql = this.ctx.storage.sql, note = (text: string) => this.#send(ws, { t: 'note', text });
+    // Only pages that have asked hear about board games: older ones would mistake the news for something else.
+    if (msg.go === 'list') ws.serializeAttachment({ ...me, boards: true } satisfies Kept);
+    if (msg.go === 'list') return this.#send(ws, { t: 'matches', list: sql.exec<{ data: string }>('SELECT data FROM matches ORDER BY id').toArray().map((r) => (JSON.parse(r.data) as Stored).match) });
+
+    const self: Seated = { id: me.id, name: me.name };
+    // Checked both when starting and when joining.
+    const busy = () => sql.exec<{ n: number }>('SELECT count(*) AS n FROM matches WHERE over = 0 AND (a = ? OR b = ?)', me.id, me.id).one().n >= MATCHES.each;
+    if (msg.go === 'new') {
+      const kind = BOARD_KINDS.find((k) => k === msg.kind);
+      if (!kind) return;
+      if (busy()) return note(`You already have ${MATCHES.each} games going. Finish one first.`);
+      if (sql.exec<{ n: number }>('SELECT count(*) AS n FROM matches WHERE over = 0').one().n >= MATCHES.open) return note('Every board here is in use.');
+      const { position, seen } = begin(kind);
+      // Whoever starts the game doesn't get to choose who moves first.
+      const seats: Match['seats'] = chance() < 0.5 ? [self, null] : [null, self];
+      const { id } = sql.exec<{ id: number }>("INSERT INTO matches (data) VALUES ('') RETURNING id").one();
+      return this.#keep({ match: { id, kind, seats, position, last: null, moves: 0, offer: -1, end: null, at: 0 }, seen }, me.id);
+    }
+
+    const id = int(msg.id, 1, Number.MAX_SAFE_INTEGER, 0);
+    const row = sql.exec<{ data: string }>('SELECT data FROM matches WHERE id = ?', id).toArray()[0];
+    if (!row) { this.#send(ws, { t: 'unmatch', id }); return note('That game is gone.'); }
+    const game = JSON.parse(row.data) as Stored, { match } = game;
+    if (match.end) return;
+    const side = match.seats.findIndex((s) => s?.id === me.id) as Side | -1;
+    const empty = match.seats.indexOf(null);
+
+    if (msg.go === 'join') {
+      if (side >= 0) return;
+      if (empty < 0) return note('Someone else sat down first.');
+      if (busy()) return note(`You already have ${MATCHES.each} games going. Finish one first.`);
+      match.seats[empty] = self;
+      return this.#keep(game, me.id);
+    }
+    if (empty >= 0) {
+      if (msg.go !== 'cancel' || (side < 0 && !me.host)) return;
+      sql.exec('DELETE FROM matches WHERE id = ?', id);
+      return this.#broadcast({ t: 'unmatch', id }, undefined, true);
+    }
+    if (msg.go === 'cancel') return note('Someone has just joined, so the game is on.');
+    if (msg.go === 'close') {
+      if (!me.host && !canClose(match, me.id, Date.now())) return;
+      match.end = { winner: -1, why: 'closed without a result' };
+      return this.#keep(game, me.id);
+    }
+    if (side === -1) return;
+    match.seats[side] = self;
+    if (msg.go === 'resign') match.end = { winner: side ? 0 : 1, why: 'resignation' };
+    else if (msg.go === 'draw') {
+      if (match.offer === side) return;
+      if (match.offer < 0) match.offer = side; else match.end = { winner: -1, why: 'agreement' };
+    } else if (msg.go === 'accept') {
+      if (match.offer !== (side ? 0 : 1)) return note('That offer is no longer open.');
+      match.end = { winner: -1, why: 'agreement' };
+    } else if (msg.go === 'move') {
+      if (match.position.turn !== side || msg.n !== match.moves) return;
+      const from = int(msg.from, 0, 89, -1), to = int(msg.to, 0, 89, -1), promo = PROMOTIONS.find((p) => p === msg.promo);
+      const next = playMove(match.kind, { position: match.position, seen: game.seen }, promo ? { from, to, promo } : { from, to });
+      if (!next) return note('That move isn’t allowed.');
+      game.seen = next.seen;
+      // Moving turns down the other side's offer of a draw, but your own stays open for them to find.
+      Object.assign(match, { position: next.position, end: next.end, last: [from, to], moves: match.moves + 1, offer: match.offer === side ? side : -1 } satisfies Partial<Match>);
+    } else return;
+    this.#keep(game, me.id);
+    // Games given up before they began aren't news, and don't count.
+    if (!match.end || match.moves < 3) return;
+    const { winner, why } = match.end, name = match.kind === 'chess' ? 'chess' : 'xiangqi';
+    const [first, second] = winner === 1 ? [match.seats[1]!, match.seats[0]!] : [match.seats[0]!, match.seats[1]!];
+    if (winner >= 0) this.#score(first, match.kind);
+    this.#tell(first, match.kind, winner < 0 ? '🤝' : '🏆', winner < 0 ? `and ${second.name} drew at ${name}: ${why}.` : `beat ${second.name} at ${name} by ${why}.`);
+  }
+
+  /** Saves a board game and shows it to everyone here. */
+  #keep(game: Stored, by: string): void {
+    const sql = this.ctx.storage.sql, { match } = game;
+    match.at = Date.now();
+    sql.exec('UPDATE matches SET a = ?, b = ?, over = ?, data = ? WHERE id = ?', match.seats[0]?.id ?? null, match.seats[1]?.id ?? null, match.end ? match.at : 0, JSON.stringify(match.end ? { match, seen: [] } : game), match.id);
+    this.#broadcast({ t: 'match', match, by }, undefined, true);
+    if (!match.end) return;
+    for (const { id } of sql.exec<{ id: number }>('DELETE FROM matches WHERE over > 0 AND id NOT IN (SELECT id FROM matches WHERE over > 0 ORDER BY over DESC, id = ? DESC, id DESC LIMIT ?) RETURNING id', match.id, MATCHES.finished).toArray()) this.#broadcast({ t: 'unmatch', id }, undefined, true);
+  }
+
   /** Time is up for the riddle. */
   alarm(): void {
     const riddle = this.#riddle();
@@ -344,11 +454,11 @@ export class Room extends DurableObject<Env> {
     this.#broadcast({ t: 'riddle', q: null });
   }
 
-  #score(who: Player, game: GameId, best = 0): void {
+  #score(who: Seated, game: GameId, best = 0): void {
     this.ctx.storage.sql.exec('INSERT INTO scores (who, game, name, wins, best) VALUES (?, ?, ?, 1, ?) ON CONFLICT (who, game) DO UPDATE SET wins = wins + 1, best = max(best, excluded.best), name = excluded.name', who.id, game, who.name, best);
   }
 
-  #tell(who: Player, game: GameId, emote: string, text: string): void {
+  #tell(who: Seated, game: GameId, emote: string, text: string): void {
     this.#broadcast({ t: 'game', game, id: who.id, name: who.name, emote, text });
   }
 
@@ -405,10 +515,12 @@ export class Room extends DurableObject<Env> {
     try { ws.send(JSON.stringify(msg)); } catch { /* The socket closed first; webSocketClose cleans up. */ }
   }
 
-  #broadcast(msg: ServerMsg, except?: string): void {
+  /** `boards` limits it to pages that follow the board games. */
+  #broadcast(msg: ServerMsg, except?: string, boards = false): void {
     const data = JSON.stringify(msg);
     for (const ws of this.ctx.getWebSockets()) {
       if (except && this.ctx.getTags(ws)[0] === except) continue;
+      if (boards && !(ws.deserializeAttachment() as Kept | null)?.boards) continue;
       try { ws.send(data); } catch { /* As above. */ }
     }
   }

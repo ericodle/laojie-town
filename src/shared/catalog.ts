@@ -38,7 +38,7 @@ export type SignSpec = { x: number; y: number; w: number; h: number; vertical?: 
 
 export type AnimId = 'sip' | 'eat' | 'pet' | 'pet-dog' | 'pat-statue' | 'pray' | 'play' | 'drum' | 'mail' | 'browse' | 'cheer' | 'fish';
 /** A short action. `turn` is where the character looks: at the camera, sideways, or at the thing itself. */
-export type Act = { label: string; anim: AnimId; turn: 'camera' | 'side' | 'toward'; item?: Look['held']; emote?: string; /** Show the emote over the scenery instead. */ there?: number; /** Starts a game. */ game?: 'dice' | 'claw' | 'riddle' };
+export type Act = { label: string; anim: AnimId; turn: 'camera' | 'side' | 'toward'; item?: Look['held']; emote?: string; /** Show the emote over the scenery instead. */ there?: number; /** Starts a game. */ game?: 'dice' | 'claw' | 'riddle' | 'board' };
 /** Seat position from the prop's left edge, its height above the ground, and the facing. */
 export type Seat = { x: number; h: number; f: 0 | 1 | 3 };
 export type Use =
@@ -77,6 +77,7 @@ export const PROPS = {
   cart: { name: 'Snack cart', group: 'Food & shops', w: 40, h: 40, solid: [[0, 5, 2]], tint: '#f0a63c', glow: [[20, 14, 20, WARM]], steam: [26, 14], use: { kind: 'act', acts: [{ label: '吃花生捲冰淇淋', anim: 'eat', turn: 'camera', item: 'peanut-roll', emote: '😋' }] } },
   claw: { name: 'Claw machine', group: 'Food & shops', w: 24, h: 44, solid: [[0, 3, 2]], tint: '#ef7fae', glow: [[12, 18, 20, '#ff9be0']], use: { kind: 'act', acts: [{ label: '夾娃娃', anim: 'play', turn: 'toward', emote: '🕹️', game: 'claw' }] } },
   table: { name: 'Round table', group: 'Food & shops', w: 40, h: 28, solid: [[1, 3, 2]], tint: '#d94b41', use: { kind: 'sit', label: '坐下', seats: [{ x: 5, h: 9, f: 1 }, { x: 34, h: 9, f: 3 }], then: { label: '開動', anim: 'eat', turn: 'side', item: 'bowl', emote: '😋' } } },
+  chesstable: { name: 'Chess table', group: 'Food & shops', w: 40, h: 28, solid: [[1, 3, 2]], tint: '#9a6a42', use: { kind: 'sit', label: '坐下下棋', seats: [{ x: 5, h: 9, f: 1 }, { x: 34, h: 9, f: 3 }], then: { label: '下棋', anim: 'browse', turn: 'side', game: 'board' } } },
   bench: { name: 'Bench', group: 'Street', w: 32, h: 20, solid: [[0, 4, 1]], tint: '#9a6a42', use: { kind: 'sit', label: '坐下', seats: [{ x: 9, h: 9, f: 0 }, { x: 23, h: 9, f: 0 }] } },
   lamp: { name: 'Street lamp', group: 'Street', w: 16, h: 60, solid: [[0, 2, 1]], glow: [[8, 9, 44, WARM]] },
   lanterns: { name: 'Lantern string', group: 'Festival', w: 96, h: 64, solid: [], layer: 'above', variants: ['Red', 'Mixed colors'], glow: [[14, 16, 22, RED], [38, 22, 22, RED], [60, 22, 22, RED], [83, 16, 22, RED]] },

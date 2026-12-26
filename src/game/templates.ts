@@ -84,7 +84,7 @@ export function teahouseInterior(street: string, back = 'Old Street'): Place {
   put('shelf', 13, 5, { v: 1 }); put('shelf', 15, 5, { v: 1 }); put('shelf', 17, 5, { v: 2 }); put('shelf', 19, 5);
   put('teatable', 5.5, 8.5);
   put('rug', 14, 10.5); put('teatable', 14.5, 10);
-  put('table', 5, 13.5); put('table', 16.5, 13.5);
+  put('table', 5, 13.5); put('chesstable', 16.5, 13.5);
   put('planter', 3, 6, { v: 2 }); put('planter', 20, 14.5); put('cat', 9, 11, { v: 1 });
   put('lanterns', 4, 8); put('lanterns', 13, 8);
   p.spawn = { x: 12, y: 12 };
@@ -135,7 +135,7 @@ export const THEMES: readonly { id: string; name: string; description: string; m
   { id: 'old-street', name: 'Old Street', description: 'Brick shophouses, a night market, and a temple by the river.',
     make(id, inside) { return [
       { id, name: this.name, description: this.description, street: null, place: oldStreet(inside) },
-      { id: inside, name: 'Grandma’s Teahouse', description: 'Oolong, tatami, and a sleepy cat.', street: id, place: teahouseInterior(id) },
+      { id: inside, name: 'Grandma’s Teahouse', description: 'Oolong, tatami, a sleepy cat, and a chess table.', street: id, place: teahouseInterior(id) },
     ]; } },
   { id: 'harbor', name: 'Fishing Harbor', description: 'Two piers, bright boats, and a temple for the sea goddess.',
     make(id, inside) { return [

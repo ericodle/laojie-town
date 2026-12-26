@@ -1,3 +1,4 @@
+import type { BoardKind, Match, Move } from './boards.ts';
 import type { Gesture } from './gesture.ts';
 import type { Look } from './look.ts';
 
@@ -31,9 +32,19 @@ export type ClientMsg =
   | { t: 'claw'; x?: number }
   /** Challenges someone to rock-paper-scissors, or answers their challenge. A hand of -1 declines. */
   | { t: 'duel'; to: string; hand: number }
-  | { t: 'scores' };
+  | { t: 'scores' }
+  | ({ t: 'board' } & BoardMsg);
 
-export const GAMES = ['dice', 'fish', 'riddle', 'claw', 'duel'] as const;
+/** Board games. `n` is how many moves have been made, so a late or repeated message can't play twice. */
+export type BoardMsg =
+  | { go: 'list' }
+  | { go: 'new'; kind: BoardKind }
+  | { go: 'join' | 'draw' | 'accept' | 'resign'; id: number }
+  /** Takes back a game nobody has joined. Closing one under way ends it without a result. */
+  | { go: 'cancel' | 'close'; id: number }
+  | ({ go: 'move'; id: number; n: number } & Move);
+
+export const GAMES = ['dice', 'fish', 'riddle', 'claw', 'duel', 'xiangqi', 'chess'] as const;
 export type GameId = (typeof GAMES)[number];
 /** `best` is the length of the longest catch, for fishing. */
 export type Score = { game: GameId; name: string; wins: number; best: number };
@@ -61,7 +72,11 @@ export type ServerMsg =
   | { t: 'riddle'; q: string | null }
   | { t: 'duel'; from: string; name: string }
   | { t: 'note'; text: string }
-  | { t: 'scores'; rows: Score[] };
+  | { t: 'scores'; rows: Score[] }
+  | { t: 'matches'; list: Match[] }
+  /** A board game changed because of what `by` did. */
+  | { t: 'match'; match: Match; by: string }
+  | { t: 'unmatch'; id: number };
 
 /** What the Worker hands to the room after Supabase has vouched for the caller. */
 export type Admission = { id: string; name: string; host: boolean; look: Look; x: number; y: number };

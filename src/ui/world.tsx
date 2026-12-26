@@ -5,9 +5,11 @@ import { poseSprite } from '../game/sprites.ts';
 import * as api from '../lib/api.ts';
 import type { PlaceDoc, PlaceInfo, Profile, SavedGesture } from '../lib/api.ts';
 import { remember, remembered } from '../lib/store.ts';
+import { isWaitingFor, type Match } from '../shared/boards.ts';
 import { BUILTIN_GESTURES, REST } from '../shared/gesture.ts';
 import { MAX_CHAT, type ChatLine, type Score } from '../shared/protocol.ts';
 import { Problem, Sheet, Sprite, useTask } from './bits.tsx';
+import { Boards } from './boards.tsx';
 import { Builder } from './builder.tsx';
 import { Help } from './home.tsx';
 import { ClawMachine, GameBoard, Hands } from './games.tsx';
@@ -15,7 +17,7 @@ import { Places, Residents } from './places.tsx';
 import { Studio } from './studio.tsx';
 import { Wardrobe } from './wardrobe.tsx';
 
-type Panel = 'places' | 'people' | 'wardrobe' | 'studio' | 'residents' | 'menu' | 'games' | 'claw' | null;
+type Panel = 'places' | 'people' | 'wardrobe' | 'studio' | 'residents' | 'menu' | 'games' | 'claw' | 'boards' | null;
 
 function Chat({ lines, muted, me, host, ready, onSend, onDelete }: { lines: ChatLine[]; muted: Set<string>; me: string; host: boolean; ready: boolean; onSend: (t: string) => boolean; onDelete: (id: number) => void }) {
   const [text, setText] = useState('');
@@ -75,6 +77,11 @@ export function World({ profile, start: door, onProfile, onHome }: { profile: Pr
   const [scores, setScores] = useState<Score[] | null>(null);
   const [toys, setToys] = useState<{ x: number; e: string }[] | null>(null);
   const [prize, setPrize] = useState<string | null | undefined>(undefined);
+  const [matches, setMatches] = useState<Match[]>([]);
+  /** Whether they are already looking at the boards, and so need no reminder. */
+  const atBoards = useRef(false);
+  atBoards.current = panel === 'boards';
+  useEffect(() => { if (panel === 'boards') setToast(''); }, [panel]);
   const events = useRef(0);
   const [muted] = useState(() => new Set<string>(JSON.parse(remembered('laojie:muted') ?? '[]') as string[]));
   const task = useTask();
@@ -123,6 +130,8 @@ export function World({ profile, start: door, onProfile, onHome }: { profile: Pr
     const g = new Game(canvas.current, here.id, here.place, { id: profile.id, name: profile.name, host: profile.host, look: profile.look }, from, api.token, muted, {
       status: (s, reason) => {
         setStatus({ s, reason });
+        // Games may have moved on while we were away.
+        if (s === 'open') game.current?.play({ t: 'board', go: 'list' });
         if (s === 'retrying') missed = true;
         else if (s === 'open' && missed) { missed = false; refresh(); }
       },
@@ -134,6 +143,7 @@ export function World({ profile, start: door, onProfile, onHome }: { profile: Pr
       offer: setOffer,
       taken: () => say('Someone got there first.'),
       claw: () => { setPanel('claw'); playClaw(); },
+      board: () => setPanel('boards'),
       game: (m) => {
         if (m.t === 'game') setLines((old) => [...old, { id: --events.current, from: m.id, name: m.name, text: m.text, at: Date.now() }].slice(-150));
         else if (m.t === 'riddle') setRiddle(m.q);
@@ -141,13 +151,21 @@ export function World({ profile, start: door, onProfile, onHome }: { profile: Pr
         else if (m.t === 'note') say(m.text);
         else if (m.t === 'scores') setScores(m.rows);
         else if (m.t === 'claw') setToys(m.toys);
+        else if (m.t === 'matches') {
+          setMatches(m.list);
+          const n = m.list.filter((o) => isWaitingFor(o, profile.id)).length;
+          if (n && !atBoards.current) say(n === 1 ? 'It’s your move in a game here.' : `It’s your move in ${n} games here.`);
+        } else if (m.t === 'match') {
+          setMatches((old) => [...old.filter((o) => o.id !== m.match.id), m.match].sort((a, b) => a.id - b.id));
+          if (!atBoards.current && m.by !== profile.id && isWaitingFor(m.match, profile.id)) say(`Your move against ${m.match.seats.find((s) => s?.id !== profile.id)?.name}.`);
+        } else if (m.t === 'unmatch') setMatches((old) => old.filter((o) => o.id !== m.id));
         else setTimeout(() => setPrize(m.e), 500);
       },
       slow: () => say('Slow down a little. That message wasn’t sent.'),
       updated: () => refresh(() => { if (!profile.host) say('The host just changed this place.'); }),
     });
     game.current = g;
-    return () => { g.dispose(); game.current = null; setOffer(null); setRiddle(null); setDuel(null); };
+    return () => { g.dispose(); game.current = null; setOffer(null); setRiddle(null); setDuel(null); setMatches([]); };
   }, [here?.id, profile.name, profile.look, profile.host, round]);
 
   useEffect(() => { if (game.current) { game.current.paused = Boolean(panel || editing || picked); game.current.asleep = Boolean(editing); } });
@@ -215,6 +233,7 @@ export function World({ profile, start: door, onProfile, onHome }: { profile: Pr
           <button onClick={onHome}>Home screen</button>
           <button onClick={() => setPanel('places')}>Streets</button>
           <button onClick={() => { setScores(null); game.current?.play({ t: 'scores' }); setPanel('games'); }}>Games and scores</button>
+          {(matches.length > 0 || here?.place.props.some((o) => o.k === 'chesstable')) && <button onClick={() => setPanel('boards')}>Chess and xiangqi</button>}
           <button onClick={() => setPanel('wardrobe')}>Your character</button>
           <button onClick={() => setPanel('studio')}>Gesture studio</button>
           {profile.host && here && <button onClick={() => { close(); void api.loadPlace(here.id).then((d) => d && setEditing(d), (e) => say(api.problem(e))); }}>Edit this place</button>}
@@ -226,6 +245,7 @@ export function World({ profile, start: door, onProfile, onHome }: { profile: Pr
       {panel === 'places' && places && <Places places={places} here={here?.id ?? null} host={profile.host} reload={loadPlaces} onGo={(id) => void go(id, null)} onEdit={(d) => { close(); setEditing(d); }} onClose={close} />}
       {panel === 'games' && <GameBoard rows={scores} onClose={close} />}
       {panel === 'claw' && <ClawMachine toys={toys} prize={prize} onDrop={(x) => game.current?.play({ t: 'claw', x })} onAgain={playClaw} onClose={close} />}
+      {panel === 'boards' && <Boards matches={matches} me={profile.id} host={profile.host} ready={status.s === 'open'} send={(b) => game.current?.play({ t: 'board', ...b }) ?? false} onClose={close} />}
       {panel === 'residents' && <Residents me={profile.id} onClose={close} />}
       {panel === 'wardrobe' && <Wardrobe profile={profile} onClose={close} onSaved={(name, look) => { close(); onProfile({ ...profile, name, look }); }} />}
       {panel === 'studio' && <Studio look={profile.look} saved={gestures} host={profile.host} reload={loadGestures} onClose={close} />}

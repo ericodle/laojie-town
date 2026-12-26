@@ -182,11 +182,12 @@ export async function closeRooms(ids: string[] = []): Promise<void> {
   if (left.size) throw new Error('That was saved, but people may still be inside. Open Streets again in a minute to finish.');
 }
 
-/** Names of the people in each place this person may enter. */
-export async function whoIsOut(): Promise<Record<string, string[]>> {
+/** Names of the people in each place this person may enter, and how many board games there are waiting for their move. */
+export async function whoIsOut(): Promise<{ names: Record<string, string[]>; turns: Record<string, number> }> {
   const res = await fetch('/api/around', { headers: { authorization: `Bearer ${await token()}` } });
   if (!res.ok) throw new Error('Couldn’t see who is out');
-  return (await res.json()) as Record<string, string[]>;
+  const { turns = {}, ...names } = (await res.json()) as { turns?: Record<string, number> };
+  return { names: names as Record<string, string[]>, turns };
 }
 
 export async function listGestures(me: string): Promise<SavedGesture[]> {

@@ -42,9 +42,12 @@ export function seatAt(o: Prop, seat: number): { x: number; y: number; h: number
 
 const REACH = 18;
 
+/** `watch` means every seat is taken, but there is a board to look at over their shoulders. */
+export type Offer = { prop: Prop; spot: string; watch?: boolean };
+
 /** The closest usable spot to a pair of feet, skipping any that are taken. */
-export function nearest(p: Place, x: number, y: number, taken: ReadonlySet<string>): { prop: Prop; spot: string } | null {
-  let best: { prop: Prop; spot: string } | null = null;
+export function nearest(p: Place, x: number, y: number, taken: ReadonlySet<string>): Offer | null {
+  let best: Offer | null = null;
   let bestD = REACH;
   for (const o of p.props) {
     const { use, w, solid } = propDef(o.k);
@@ -52,13 +55,13 @@ export function nearest(p: Place, x: number, y: number, taken: ReadonlySet<strin
     const depth = Math.max(1, ...solid.map((b) => b[2])) * CELL;
     const d = Math.hypot(Math.max(o.x - x, 0, x - o.x - w), Math.max(o.y - depth - y, 0, y - o.y));
     if (d >= bestD) continue;
-    let spot: string | null = spotOf(o);
+    let spot: string | null = spotOf(o), watch = false;
     if (use.kind === 'sit') {
       const free = use.seats.map((_, i) => i).filter((i) => !taken.has(spotOf(o, i)));
       free.sort((a, b) => Math.abs(seatAt(o, a)!.x - x) - Math.abs(seatAt(o, b)!.x - x));
-      spot = free.length ? spotOf(o, free[0]) : null;
+      if (free.length) spot = spotOf(o, free[0]); else if (use.then?.game === 'board') watch = true; else spot = null;
     } else if (use.kind === 'ride' && taken.has(spot)) spot = null;
-    if (spot) { best = { prop: o, spot }; bestD = d; }
+    if (spot) { best = watch ? { prop: o, spot, watch } : { prop: o, spot }; bestD = d; }
   }
   return best;
 }
