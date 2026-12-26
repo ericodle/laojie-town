@@ -23,7 +23,6 @@ export type ClientMsg =
   | { t: 'use'; spot: string | null }
   | { t: 'unchat'; id: number }
   | { t: 'kick'; id: string }
-  | { t: 'updated' }
   | { t: 'dice' }
   | { t: 'riddle' }
   /** Cast a line facing `f`, or reel it in. */

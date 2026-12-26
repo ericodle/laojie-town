@@ -155,7 +155,7 @@ function Editor({ look, start, onSaved, onBack }: { look: Look; start: Draft; on
         <Problem text={task.error} />
         <div class="row">
           <button class="primary" disabled={task.busy} onClick={() => task.run(async () => { await saveGesture(draft.id, { ...gesture, name: gesture.name.trim() || 'Gesture' }, draft.shared); await onSaved(); onBack(); })}>Save gesture</button>
-          <button onClick={() => { if (!past.length || confirm('Leave without saving your changes?')) onBack(); }}>Back</button>
+          <button onClick={() => { if (draft === start || confirm('Leave without saving your changes?')) onBack(); }}>Back</button>
         </div>
       </div>
     </div>

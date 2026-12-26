@@ -42,7 +42,8 @@ const ask = (env: Env, token: string, path: string, init: RequestInit = {}): Pro
 
 /**
  * Closes connections that should no longer be open: someone's, after a ban, or a
- * whole place's, once it has been taken down or closed to visitors.
+ * whole place's, once it has been taken down or closed to visitors. Whoever may stay
+ * in a place is told to load it again, since the host has just changed it.
  */
 async function evict(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
   const token = request.headers.get('authorization')?.replace(/^Bearer /, '') ?? '';
@@ -60,6 +61,7 @@ async function evict(request: Request, env: Env, ctx: ExecutionContext): Promise
   const target = places.find((p) => p.id === place);
   if (place && !target) await ctx.exports.Room.getByName(place).shut(true);
   else if (place && !target?.is_published) await Promise.all(places.map((p) => ctx.exports.Room.getByName(p.id).shut(false)));
+  if (place && target) await ctx.exports.Room.getByName(place).changed();
   return new Response(null, { status: 204, headers: SECURE });
 }
 
@@ -166,6 +168,11 @@ export class Room extends DurableObject<Env> {
     if (gone) for (const table of ['chat', 'scores', 'duels', 'riddle', 'claws']) this.ctx.storage.sql.exec(`DELETE FROM ${table}`);
   }
 
+  /** The host has saved new scenery, from wherever they are. */
+  changed(): void {
+    this.#broadcast({ t: 'updated' });
+  }
+
   webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer): void {
     const me = ws.deserializeAttachment() as Player | null;
     if (!me || ws.readyState !== WebSocket.OPEN) return;
@@ -235,9 +242,6 @@ export class Room extends DurableObject<Env> {
         if (me.host && id && id !== me.id) this.evict(id);
         return;
       }
-      case 'updated':
-        if (me.host) this.#broadcast({ t: 'updated' });
-        return;
       case 'dice': case 'riddle': case 'fish': case 'claw': case 'duel': case 'scores':
         // Finishing a turn is free: starting it already counted.
         if ((msg.t === 'fish' && msg.go === 'reel' && this.#casts.has(me.id)) || (msg.t === 'claw' && typeof msg.x === 'number' && this.#toys(me.id)) || this.#allow(me.id, 'game')) this.#game(ws, me, msg); else this.#send(ws, { t: 'note', text: 'One moment. Give the others a turn.' });
@@ -276,7 +280,7 @@ export class Room extends DurableObject<Env> {
         if (late > HOOKED_MS + LAG_MS) return this.#tell(me, 'fish', '💦', 'was too slow. It got away!');
         const fish = landFish();
         this.#score(me, 'fish', fish.cm);
-        return this.#tell(me, 'fish', fish.emoji, `caught a ${fish.name}, ${fish.cm} cm!`);
+        return this.#tell(me, 'fish', fish.emoji, `caught ${fish.name}, ${fish.cm} cm!`);
       }
       case 'claw': {
         const toys = this.#toys(me.id);

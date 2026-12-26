@@ -110,7 +110,6 @@ export class Game {
   unchat(id: number): void { this.#net.send({ t: 'unchat', id }); }
   kick(id: string): void { this.#net.send({ t: 'kick', id }); }
   play(m: Extract<ClientMsg, { t: 'claw' | 'duel' | 'scores' }>): boolean { return this.#net.send(m); }
-  announceUpdate(): void { this.#net.send({ t: 'updated' }); }
 
   /** Uses whatever is closest: the action behind the E key and the on-screen button. */
   use(): void {
@@ -177,10 +176,12 @@ export class Game {
     this.#scene = new Scene(place);
     // Scenery may have moved out from under people; find each piece again or let go of it.
     for (const a of [this.#me, ...this.#others.values()]) {
-      const lost = a.spot;
-      a.act = null;
-      this.#hold(a, a.spot);
-      if (a === this.#me && lost && !a.spot) this.#net.send({ t: 'use', spot: null });
+      const s = parseSpot(a.spot);
+      if (!s) continue;
+      const prop = findProp(place, s);
+      if (prop) { a.prop = prop; a.f = seatAt(prop, s.seat)?.f ?? a.f; continue; }
+      this.#hold(a, null);
+      if (a === this.#me) this.#net.send({ t: 'use', spot: null });
     }
     this.#parked();
     this.#look(true);
@@ -267,7 +268,10 @@ export class Game {
       case 'welcome':
         this.#others = new Map(m.players.map((p) => [p.id, this.#avatar(p)]));
         // After a dropped connection the room has forgotten our seat, so ask for it back.
-        if (this.#me.spot) this.#net.send({ t: 'use', spot: this.#me.spot }); else this.#sent.f = -1;
+        if (this.#me.spot) this.#net.send({ t: 'use', spot: this.#me.spot });
+        // Then the way we face and any dance we were in the middle of. Moving would stand us up from a seat, but not off a ride.
+        if (!this.#me.spot || isRide(this.#me.spot)) this.#send(this.#me.dx, this.#me.dy, this.#me.f);
+        if (this.#me.gesture?.loop && !this.#me.act) this.#net.send({ t: 'gesture', gesture: this.#me.gesture });
         this.#parked();
         // Offer only what is still free, now that we know who is sitting where.
         this.#look(true);

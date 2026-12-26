@@ -23,7 +23,8 @@ function Chat({ lines, muted, me, host, ready, onSend, onDelete }: { lines: Chat
   const log = useRef<HTMLOListElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const shown = lines.filter((l) => !muted.has(l.from));
-  useEffect(() => { log.current?.scrollTo(0, log.current.scrollHeight); }, [shown.length, open]);
+  // Not the number of lines: that stops changing once the oldest ones start to drop off.
+  useEffect(() => { log.current?.scrollTo(0, log.current.scrollHeight); }, [shown[shown.length - 1]?.id, open]);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.key === 'Enter' && document.activeElement === document.body) { e.preventDefault(); input.current?.focus(); }
@@ -44,7 +45,8 @@ function Chat({ lines, muted, me, host, ready, onSend, onDelete }: { lines: Chat
       <form onSubmit={(e) => { e.preventDefault(); const t = text.trim(); if (!t) input.current?.blur(); else if (onSend(t)) setText(''); }}>
         <button type="button" aria-expanded={open} aria-label={open ? 'Hide chat history' : 'Show chat history'} onClick={() => setOpen(!open)}>{open ? '▾' : '▴'}</button>
         <input ref={input} value={text} maxLength={MAX_CHAT} placeholder={ready ? 'Say something' : 'Reconnecting…'} aria-label="Message" enterkeyhint="send" autocomplete="off"
-          onInput={(e) => setText(e.currentTarget.value)} onKeyDown={(e) => { if (e.key === 'Escape') e.currentTarget.blur(); if (e.key === 'Enter' && e.isComposing) e.preventDefault(); }} />
+          // Safari has already ended the composition by the time Enter picks a character; only the old key code gives it away.
+          onInput={(e) => setText(e.currentTarget.value)} onKeyDown={(e) => { if (e.key === 'Escape') e.currentTarget.blur(); if (e.key === 'Enter' && (e.isComposing || e.keyCode === 229)) e.preventDefault(); }} />
         <button class="primary" disabled={!ready || !text.trim()}>Send</button>
       </form>
     </div>
@@ -107,12 +109,23 @@ export function World({ profile, start: door, onProfile, onHome }: { profile: Pr
   useEffect(() => { void task.run(start); loadGestures().catch(() => say('Couldn’t load saved gestures.')); }, []);
 
   // One Game per visit. A new look or name re-enters so everyone else sees it.
-  const latest = useRef({ here });
-  latest.current = { here };
   useEffect(() => {
     if (!here || !canvas.current) return;
+    // Kept in `here` too, so that re-entering later doesn't bring back the old scenery.
+    const refresh = (then?: () => void) => void api.loadPlace(here.id).then((d) => {
+      if (!d || game.current?.placeId !== d.id) return;
+      setHere(d);
+      game.current.replacePlace(d.place);
+      then?.();
+    }, () => {});
+    // Whatever the host changed while we were cut off was announced without us.
+    let missed = round > 0;
     const g = new Game(canvas.current, here.id, here.place, { id: profile.id, name: profile.name, host: profile.host, look: profile.look }, from, api.token, muted, {
-      status: (s, reason) => setStatus({ s, reason }),
+      status: (s, reason) => {
+        setStatus({ s, reason });
+        if (s === 'retrying') missed = true;
+        else if (s === 'open' && missed) { missed = false; refresh(); }
+      },
       chat: (l, reset) => setLines((old) => (reset ? l : [...old, ...l].slice(-150))),
       unchat: (id) => setLines((old) => old.filter((l) => l.id !== id)),
       people: setPeople,
@@ -131,7 +144,7 @@ export function World({ profile, start: door, onProfile, onHome }: { profile: Pr
         else setTimeout(() => setPrize(m.e), 500);
       },
       slow: () => say('Slow down a little. That message wasn’t sent.'),
-      updated: () => void api.loadPlace(here.id).then((d) => { if (d && latest.current.here?.id === d.id) { g.replacePlace(d.place); if (!profile.host) say('The host just changed this place.'); } }, () => {}),
+      updated: () => refresh(() => { if (!profile.host) say('The host just changed this place.'); }),
     });
     game.current = g;
     return () => { g.dispose(); game.current = null; setOffer(null); setRiddle(null); setDuel(null); };
@@ -218,7 +231,7 @@ export function World({ profile, start: door, onProfile, onHome }: { profile: Pr
       {panel === 'studio' && <Studio look={profile.look} saved={gestures} host={profile.host} reload={loadGestures} onClose={close} />}
       {editing && <Builder doc={editing} places={(places ?? []).filter((p) => (p.street ?? p.id) === (editing.street ?? editing.id))} onClose={() => setEditing(null)} onSaved={(d) => {
         void loadPlaces();
-        if (d.id === here?.id) { game.current?.announceUpdate(); setHere({ ...here, ...d }); }
+        if (d.id === here?.id) setHere({ ...here, ...d });
         say('Saved.');
       }} />}
     </main>

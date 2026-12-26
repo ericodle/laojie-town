@@ -36,9 +36,9 @@ export const beats = (a: number, b: number): number => [0, 1, -1][(a - b + 3) % 
 
 type Fish = { name: string; emoji: string; cm: readonly [number, number]; weight: number };
 const FISH: readonly Fish[] = [
-  { name: 'tilapia (吳郭魚)', emoji: '🐟', cm: [12, 38], weight: 30 }, { name: 'milkfish (虱目魚)', emoji: '🐟', cm: [25, 70], weight: 20 },
-  { name: 'river shrimp', emoji: '🦐', cm: [3, 12], weight: 16 }, { name: 'crab', emoji: '🦀', cm: [6, 20], weight: 12 }, { name: 'squid', emoji: '🦑', cm: [15, 45], weight: 10 },
-  { name: 'pufferfish', emoji: '🐡', cm: [10, 30], weight: 7 }, { name: 'golden koi', emoji: '🐠', cm: [30, 80], weight: 4 }, { name: 'very lost shark', emoji: '🦈', cm: [120, 260], weight: 1 },
+  { name: 'a tilapia (吳郭魚)', emoji: '🐟', cm: [12, 38], weight: 30 }, { name: 'a milkfish (虱目魚)', emoji: '🐟', cm: [25, 70], weight: 20 },
+  { name: 'a river shrimp', emoji: '🦐', cm: [3, 12], weight: 16 }, { name: 'a crab', emoji: '🦀', cm: [6, 20], weight: 12 }, { name: 'a squid', emoji: '🦑', cm: [15, 45], weight: 10 },
+  { name: 'a pufferfish', emoji: '🐡', cm: [10, 30], weight: 7 }, { name: 'a golden koi', emoji: '🐠', cm: [30, 80], weight: 4 }, { name: 'a very lost shark', emoji: '🦈', cm: [120, 260], weight: 1 },
   { name: 'somebody’s slipper (藍白拖)', emoji: '🩴', cm: [24, 29], weight: 8 },
 ];
 /** How long a fish stays on the hook, plus an allowance for slow connections. */

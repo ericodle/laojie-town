@@ -55,8 +55,11 @@ export function Builder({ doc, places, onSaved, onClose }: { doc: PlaceDoc; plac
   const scene = useRef<Scene>(new Scene(place.current));
   const view = useRef<View>({ x: 0, y: 0, scale: 2, w: 1, h: 1 });
   const history = useRef<{ undo: Place[]; redo: Place[] }>({ undo: [], redo: [] });
-  const saved = useRef(JSON.stringify([packPlace(doc.place), doc.name, doc.description, doc.published]));
+  // A new building has never been saved, so it counts as changed from the start.
+  const saved = useRef(places.some((p) => p.id === doc.id) ? JSON.stringify([packPlace(doc.place), doc.name, doc.description, doc.published]) : '');
   const hover = useRef<{ x: number; y: number } | null>(null);
+  /** Whether the finger that is down has changed anything yet. */
+  const touched = useRef(false);
   const box = useRef<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
   const [, redraw] = useState(0);
   const refresh = () => redraw((n) => n + 1);
@@ -80,6 +83,7 @@ export function Builder({ doc, places, onSaved, onClose }: { doc: PlaceDoc; plac
   /** Snapshot for undo. Call before the first change of an action. */
   const mark = () => {
     const h = history.current;
+    touched.current = true;
     h.undo.push(clonePlace(place.current));
     if (h.undo.length > 60) h.undo.shift();
     h.redo = [];
@@ -176,13 +180,14 @@ export function Builder({ doc, places, onSaved, onClose }: { doc: PlaceDoc; plac
     const p = world(e), tx = Math.floor(p.x / TILE), ty = Math.floor(p.y / TILE);
     const base = { lx: e.clientX, ly: e.clientY, dx: 0, dy: 0, dist: 0, marked: false };
     if (pointers.current.size === 2) {
-      // The first finger may already have painted; take that back before panning.
-      if (act.current?.kind === 'paint') { const h = history.current; const before = h.undo.pop(); if (before) swap(before); }
+      // The first finger may already have painted or placed something; take that back before panning.
+      if (touched.current) { const before = history.current.undo.pop(); if (before) swap(before); touched.current = false; }
       box.current = null;
       const [a, b] = [...pointers.current.values()];
       act.current = { ...base, kind: 'pinch', lx: (a.x + b.x) / 2, ly: (a.y + b.y) / 2, dist: Math.hypot(a.x - b.x, a.y - b.y) };
       return;
     }
+    touched.current = false;
     if (e.button === 1 || space.current) { act.current = { ...base, kind: 'pan' }; return; }
     if (e.button !== 0) return;
     if (tool === 'move') {

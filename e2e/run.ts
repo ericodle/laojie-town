@@ -59,8 +59,9 @@ if (sql('select count(*) from places') !== '0') {
   process.exit(1);
 }
 if (!process.env.SKIP_BUILD) execFileSync('npx', ['vite', 'build', '--mode', 'e2e'], { stdio: 'inherit' });
-const server = spawn('npx', ['vite', 'preview', '--port', String(PORT), '--strictPort'], { stdio: 'pipe', detached: true });
 const browser = await chromium.launch(process.env.CHROME_CHANNEL ? { channel: process.env.CHROME_CHANNEL } : {});
+// After the browser, so that a missing one doesn't leave the server running.
+const server = spawn('npx', ['vite', 'preview', '--port', String(PORT), '--strictPort'], { stdio: 'pipe', detached: true });
 const errors: string[] = [];
 const watch = (page: Page, who: string) => {
   page.on('pageerror', (e) => errors.push(`${who}: ${e.message}`));
@@ -466,9 +467,9 @@ try {
   await use.filter({ hasText: '快拉竿！' }).waitFor({ timeout: 9000 });
   // Reeling in and casting again at once keeps the new line out.
   await use.evaluate((b: HTMLElement) => { b.click(); b.click(); });
-  await m.wait('the catch', saw(seen, /^caught a .* cm!/));
+  await m.wait('the catch', saw(seen, /^caught .* cm!/));
   await use.filter({ hasText: '快拉竿！' }).click({ timeout: 9000 });
-  await m.wait('the second catch', () => m.got.slice(seen).filter((x) => x.t === 'game' && /^caught a/.test(x.text)).length === 2);
+  await m.wait('the second catch', () => m.got.slice(seen).filter((x) => x.t === 'game' && /^caught /.test(x.text)).length === 2);
   await new Promise((r) => setTimeout(r, 4000));
   seen = m.got.length;
   m.send({ t: 'fish', go: 'cast', f: 0 });
@@ -599,6 +600,27 @@ try {
   await host.locator('.list li', { hasText: 'Lane 1' }).getByRole('button', { name: 'Edit' }).click();
   await host.locator('.builder').waitFor();
   await host.getByRole('button', { name: 'Close builder' }).click();
+
+  // Saved from out here, an edit still reaches the people inside. A pinch leaves no scenery behind.
+  await host.getByRole('button', { name: /^Build streets/ }).click();
+  await host.locator('.list li:not(.building)', { hasText: 'Old Street' }).getByRole('button', { name: 'Edit' }).click();
+  await host.locator('.builder').waitFor();
+  await host.getByRole('tab', { name: 'Scenery' }).click();
+  const used = await host.getByText(/pieces used/).innerText();
+  const plot = (await host.locator('.builder > canvas').boundingBox())!;
+  const fingers = await host.context().newCDPSession(host);
+  const [f1, f2] = [{ x: plot.x + plot.width * 0.4, y: plot.y + plot.height / 2, id: 1 }, { x: plot.x + plot.width * 0.6, y: plot.y + plot.height / 2, id: 2 }];
+  await fingers.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [f1] });
+  await until('one finger to place something', async () => (await host.getByText(/pieces used/).innerText()) !== used);
+  await fingers.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [f1, f2] });
+  await until('a second finger to take it back', async () => (await host.getByText(/pieces used/).innerText()) === used);
+  await fingers.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await host.getByRole('tab', { name: 'Place', exact: true }).click();
+  await host.getByLabel('Description').fill('Edited from the home screen.');
+  const quiet = m.got.length;
+  await host.getByRole('button', { name: 'Save', exact: true }).click();
+  await until('news of the edit', () => m.got.slice(quiet).some((x) => x.t === 'updated'));
+  await host.getByRole('button', { name: 'Close builder' }).click();
   await host.getByRole('button', { name: 'Invite and manage people' }).click();
   await host.getByLabel('Invite someone by email').fill(`home-${run}@example.com`);
   await host.getByRole('button', { name: 'Invite', exact: true }).click();
@@ -618,6 +640,34 @@ try {
   await host.getByRole('button', { name: 'Enter Old Street' }).click();
   await host.getByPlaceholder('Say something').waitFor();
   await m.wait('the new cap', (x) => x.t === 'join' && x.player.id === mei && x.player.look.hat === 'baseball-cap');
+
+  step('a dropped connection catches up, and a long chat keeps scrolling');
+  // Keeps hold of the page's own connection the next time it says something.
+  await host.evaluate(() => {
+    const w = window as unknown as { line?: WebSocket }, real = WebSocket.prototype.send;
+    WebSocket.prototype.send = function (data) { w.line = this; real.call(this, data); };
+  });
+  const online = () => until('a live connection', () => host.evaluate(() => (window as unknown as { line?: WebSocket }).line?.readyState === 1));
+  await host.getByPlaceholder('Say something').fill('testing');
+  await host.keyboard.press('Enter');
+  await online();
+  sql(`update places set name = 'Older Street' where id = '${street}'`);
+  await host.evaluate(() => (window as unknown as { line: WebSocket }).line.close());
+  await host.locator('.where', { hasText: 'Older Street' }).waitFor({ timeout: 8000 });
+  sql(`update places set name = 'Old Street' where id = '${street}'`);
+  await online();
+  await host.getByRole('button', { name: 'Show chat history' }).click();
+  const chatter = (from: number, n: number) => host.evaluate(([a, count]) => {
+    const { line } = window as unknown as { line: WebSocket };
+    for (let i = a; i < a + count; i++) line.onmessage!(new MessageEvent('message', { data: JSON.stringify({ t: 'chat', line: { id: 1e6 + i, from: 'nobody', name: 'Echo', text: `line ${i}`, at: 0 } }) }));
+  }, [from, n] as const);
+  const atEnd = () => host.getByRole('list', { name: 'Chat' }).evaluate((l) => l.scrollHeight > l.clientHeight && l.scrollHeight - l.clientHeight - l.scrollTop < 3);
+  await chatter(0, 160);
+  await until('the chat to fill', atEnd);
+  await chatter(160, 5);
+  await host.getByRole('list', { name: 'Chat' }).locator('li', { hasText: 'line 164' }).waitFor({ timeout: 5000 });
+  await until('the newest line to be in view', atEnd, 2000);
+  await host.getByRole('button', { name: 'Hide chat history' }).click();
 
   step('a flood of messages ends the connection');
   const noisy = await (await bot('Noisy')).enter(street);

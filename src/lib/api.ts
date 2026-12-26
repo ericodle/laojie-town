@@ -140,7 +140,9 @@ const toRow = (d: PlaceDoc) => ({ id: d.id, name: text(d.name, 40), description:
 
 export async function savePlace(d: PlaceDoc): Promise<void> {
   ok(await db.from('places').upsert(toRow(d)).select('id').single());
-  if (!d.published) await closeRooms([d.id]);
+  if (!d.published) return closeRooms([d.id]);
+  // The save has already worked, so failing to tell the people inside is no reason to report a problem.
+  await fetch('/api/evict', { method: 'POST', headers: { authorization: `Bearer ${await token()}`, 'content-type': 'application/json' }, body: JSON.stringify({ place: d.id }) }).catch(() => {});
 }
 
 export async function createPlaces(docs: PlaceDoc[]): Promise<void> {
