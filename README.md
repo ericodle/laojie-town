@@ -87,11 +87,11 @@ Every street comes with things to do. Rules and scores live under **☰ → Game
 - **Claw machine**
 - **Rock, paper, scissors**: tap someone and choose your hand
 - **Xiangqi (象棋) and western chess** at a chess table
-- **Martial hall (武館)**: train a fighter and climb past eight opponents, at any wooden dummy
+- **Martial hall (武館)**: train a fighter and climb past ten opponents, at any wooden dummy
 
 Board games have no clock. Sit down together, or make a move whenever you drop by: the game waits on the server, and the home screen says when it's your turn. Anyone can watch. Each person can have six games going in a place, and the last 20 finished ones stay on view. If someone never comes back, whoever is waiting can close the game without a result after 14 days, and the host can at any time.
 
-In the martial hall, you see what your opponent is about to do, choose a technique, and stop a moving marker to time it; then you time your block. A twenty-sided die decides each blow, with your timing and your fighter's strength, agility, vitality, and spirit added in. Winning earns experience, and each level brings points to spend and new techniques. Anyone who finds the moving marker hard to see or catch can leave the timing to luck. You can also fight the shadows of everyone else who trains there, whether or not they are around. Fighters belong to the hall they train in.
+In the martial hall, you see what your opponent is about to do, choose a technique, and stop a moving marker to time it; then you time your block. A twenty-sided die decides each blow, with your timing and your fighter's strength, agility, vitality, and spirit added in. Winning earns experience, and each level brings points to spend and new techniques. Stronger opponents have more tricks, and their markers are harder to catch: some surge, some glide, and a feint moves the target. You can also fight the shadows of everyone else who trains there, whether or not they are around. Fighters belong to the hall they train in.
 
 The Old Street comes with a teahouse and a martial hall. To add either to a street you already have, open **☰ → Streets → Add building** and pick it from the list, save it, then edit the street and add a portal at its door. To put a chess table or a wooden dummy in a place you already have, edit it and look under **Scenery**. Games belong to the place rather than the table, so moving the table loses nothing, but deleting the place does. The same goes for fighters.
 

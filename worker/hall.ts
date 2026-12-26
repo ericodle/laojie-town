@@ -45,8 +45,8 @@ export function visitHall(sql: SqlStorage, me: Visitor, msg: Dict): Visit | null
       const rung = LADDER.findIndex((f) => f.id === msg.foe), id = uuid(msg.foe);
       let foe: Foe, who: Kept['who'];
       if (rung >= 0 && rung <= fighter.rung) {
-        const { level, stats, craft, name } = LADDER[rung];
-        foe = { level, stats, craft };
+        const { level, stats, craft, style, name } = LADDER[rung];
+        foe = { level, stats, craft, style };
         who = { id: LADDER[rung].id, name, look: null };
       } else {
         const other = id && id !== me.id ? sql.exec<{ name: string; look: string; fighter: string }>('SELECT name, look, fighter FROM fighters WHERE who = ?', id).toArray()[0] : undefined;
@@ -61,7 +61,8 @@ export function visitHall(sql: SqlStorage, me: Visitor, msg: Dict): Visit | null
     case 'strike': case 'block': {
       // A repeated or outdated message changes nothing; the answer brings the page up to date.
       if (!bout || bout.over || msg.beat !== bout.beat) return { reply: { me: fighter, bout, gain: bout?.gain } };
-      const x = int(msg.x, 0, 100, 0), tech = TECH_IDS.find((t) => t === msg.tech);
+      // Measured from a target that may be moving, so it can fall off either end.
+      const x = int(msg.x, -100, 200, -100), tech = TECH_IDS.find((t) => t === msg.tech);
       const next: { bout: Bout; blow: Blow } | null = msg.go === 'block' ? endure(fighter, bout, x, chance) : tech ? strike(fighter, bout, tech, x, chance) : null;
       if (!next) return { reply: { me: fighter, bout } };
       const now: Kept = { ...next.bout, who: bout.who };

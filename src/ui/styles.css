@@ -265,8 +265,9 @@ button.big { min-height: 56px; font-size: 1.15rem; }
 .techs button[aria-disabled="true"] { opacity: .5; cursor: default; }
 .timing { display: grid; gap: 10px; }
 .timing .bar-track { position: relative; height: 34px; background: var(--ink); overflow: hidden; }
-.timing .zone { position: absolute; top: 0; bottom: 0; background: var(--jade); }
-.timing .zone.best { background: var(--gold); }
+.timing .target { position: absolute; top: 0; bottom: 0; transform: translateX(-50%); }
+.timing .zone { position: absolute; inset: 0; background: var(--jade); }
+.timing .zone.best { inset: 0 32.5%; background: var(--gold); }
 .timing .needle { position: absolute; top: 0; bottom: 0; width: 6px; margin-left: -3px; background: #fff; }
 .timing button { min-height: 60px; font-size: 1.2rem; touch-action: none; }
 .now { min-height: 190px; display: grid; gap: 10px; align-content: start; }

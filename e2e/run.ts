@@ -705,16 +705,16 @@ try {
   await jab.waitFor();
   await shot(host, '57-bout-phone');
   // Nothing is squashed or overlapping, even on a small phone or one on its side.
-  for (const [width, height] of [[320, 568], [375, 667], [667, 375], [390, 844]]) {
+  for (const [width, height] of [[320, 568], [375, 667], [390, 844], [667, 375]]) {
     await host.setViewportSize({ width, height });
     await host.waitForTimeout(150);
     const seen = await host.evaluate(() => { const box = (q: string) => document.querySelector(q)!.getBoundingClientRect(); return { arena: box('.arena').height, fighter: box('.corner .fighter').height, last: box('.techs').bottom, out: [...document.querySelectorAll('.bout .quiet')].pop()!.getBoundingClientRect().top }; });
     assert.ok(seen.arena > seen.fighter + 50 && seen.out >= seen.last, `the bout fits at ${width}×${height}: ${JSON.stringify(seen)}`);
-    if (width === 667) { await shot(host, '60-sideways'); await jab.click(); await timing.waitFor(); const at = await timing.boundingBox(); assert.ok(at!.y >= 0 && at!.y + at!.height <= height + 1, 'the marker is on screen'); await shot(host, '61-sideways-timing'); await gym.getByRole('button', { name: 'Choose something else' }).click(); await until('the keyboard to go back to the techniques', () => host.evaluate(() => Boolean(document.activeElement?.closest('.techs'))), 2000); }
+    if (width === 667) { await shot(host, '60-sideways'); await jab.click(); await timing.waitFor(); const at = await timing.boundingBox(); assert.ok(at!.y >= 0 && at!.y + at!.height <= height + 1, 'the marker is on screen'); await shot(host, '61-sideways-timing'); }
   }
   assert.equal(await host.evaluate(() => document.querySelector('.sheet')!.scrollWidth <= document.querySelector('.sheet')!.clientWidth), true, 'nothing spills off a phone');
-  // The outcome of a blow stays up long enough to read, whatever comes next.
-  await jab.click();
+  // Once chosen, a technique is on its way. Its outcome stays up long enough to read, whatever comes next.
+  assert.equal(await gym.locator('.now button').count(), 1);
   await time();
   await gym.locator('.die').waitFor();
   const read = await gym.locator('.roll').textContent();

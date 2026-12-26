@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canUse, endure, LADDER, learn, leeway, MAX_LEVEL, MAX_STAT, maxHp, maxQi, novice, reward, shadow, startBout, STATS, strike, TECH_IDS, TECHS, timed, toNext, train, worthy, type Bout, type Fighter, type Foe, type Stat, type Tech } from '../src/shared/fight.ts';
+import { canUse, endure, LADDER, learn, leeway, marker, MAX_LEVEL, MAX_STAT, maxHp, maxQi, novice, reward, shadow, startBout, STATS, strike, TECH_IDS, TECHS, timed, toNext, train, worthy, type Bout, type Fighter, type Foe, type Stat, type Tech } from '../src/shared/fight.ts';
 
 /** A repeatable stream of random numbers, so the odds below never flicker. */
 const seeded = (seed: number) => () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 2 ** 32; };
@@ -32,8 +32,10 @@ describe('the martial hall', () => {
   it('rewards good timing at every rung, without making it everything', () => {
     for (const foe of LADDER) {
       const f = at(foe.level), [sharp, fair, wild] = [SHARP, FAIR, WILD].map((s) => odds(f, foe, s));
-      expect(sharp, foe.id).toBeGreaterThan(0.85);
-      expect(fair, foe.id).toBeGreaterThan(0.35);
+      // The last one is meant to take a few tries, or some very good timing.
+      const last = foe === LADDER[LADDER.length - 1];
+      expect(sharp, foe.id).toBeGreaterThan(last ? 0.65 : 0.85);
+      expect(fair, foe.id).toBeGreaterThan(last ? 0.15 : 0.35);
       expect(fair, foe.id).toBeGreaterThan(wild + 0.15);
     }
     // The dice still have a say.
@@ -68,6 +70,44 @@ describe('the martial hall', () => {
     const guard: Bout = { ...b, intent: 'guard' };
     expect(strike(f, guard, 'palm', b.mark, mid)!.blow.need).toBe(strike(f, b, 'palm', b.mark, mid)!.blow.need);
     expect(strike(f, guard, 'jab', b.mark, mid)!.blow.need).toBe(strike(f, b, 'jab', b.mark, mid)!.blow.need! + 4);
+  });
+  it('gives tricks their own answers', () => {
+    const f = at(12), mid = () => 0.7, b: Bout = { ...startBout(f, rung('master'), () => 0.5), phase: 'block', qi: 9 };
+    const meet = (o: Partial<Bout>, rng = mid, x = 0) => endure(f, { ...b, ...o }, x, rng)!;
+    // An Iron Shirt is no use against a grab, which also takes qi, but never more than there is.
+    expect(meet({ intent: 'grab', braced: true }).blow.damage).toBe(meet({ intent: 'grab' }).blow.damage);
+    expect([meet({ intent: 'grab' }).bout.qi, meet({ intent: 'grab', qi: 1 }).bout.qi]).toEqual([6, 0]);
+    // A counter pays only when the blow is avoided, can end the bout, and lasts for one beat.
+    const missed = () => 0;
+    expect(meet({ intent: 'heavy', poised: true }, missed).bout).toMatchObject({ poised: false, hp: b.hp });
+    expect(meet({ intent: 'heavy', poised: true }, missed).blow.back).toBeGreaterThan(0);
+    expect(meet({ intent: 'heavy', poised: true }).blow.back).toBeUndefined();
+    expect(meet({ intent: 'heavy', poised: true, foeHp: 1 }, missed).bout).toMatchObject({ over: 'won', foeHp: 0 });
+  });
+  it('only lets opponents use the tricks they know', () => {
+    const seen = (foe: Foe) => { const rng = seeded(3), all = new Set<string>(); for (let i = 0; i < 400; i++) all.add(startBout(novice(), foe, rng).intent); return [...all].sort(); };
+    expect(seen(rung('dummy'))).toEqual(['heavy', 'light']);
+    expect(seen(rung('taichi'))).toEqual(['feint', 'grab', 'heavy', 'light']);
+    expect([1, 2, 5, 8].map((l) => shadow(at(l)).style)).toEqual([[], ['feint'], ['feint', 'grab'], ['feint', 'grab', 'flurry']]);
+  });
+  it('moves the marker so that stopping it on the target always counts, however either one moves', () => {
+    for (const motion of ['steady', 'surge', 'drift'] as const) for (const mark of [18, 50, 82]) {
+      let last = 0, best = 99;
+      for (let ms = 0; ms < 4000; ms += 4) {
+        const m = marker(ms, 1.5, mark, motion);
+        expect(m.needle >= 0 && m.needle <= 100 && m.zone >= 18 && m.zone <= 82 && Math.abs(m.needle - last) < 3).toBe(true);
+        expect(m.x - mark).toBeCloseTo(m.needle - m.zone);
+        last = m.needle; best = Math.min(best, Math.abs(m.x - mark));
+      }
+      expect(best).toBeLessThan(1);
+    }
+  });
+  it('makes a feint a trap for the hasty, and leaves time for the real thing', () => {
+    for (let mark = 18; mark <= 82; mark++) {
+      const start = marker(0, 1.1, mark, 'steady', true), later = marker(1400, 1.1, mark, 'steady', true);
+      expect(Math.abs(start.zone - mark)).toBe(34);
+      expect(start.zone >= 16 && start.zone <= 84 && later.zone === mark).toBe(true);
+    }
   });
   it('widens the timing window with agility', () => {
     const slow = leeway({ ...novice().stats, agi: 1 }), quick = leeway({ ...novice().stats, agi: 30 });
