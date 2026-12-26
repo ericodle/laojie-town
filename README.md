@@ -60,8 +60,10 @@ To use your own email instead, change `host` in the `local` section of `town.con
 
 There is exactly one host, set by `TOWN_HOST`. Nobody else gets in without an invitation from the host:
 
-1. In the town, open **☰ → Residents and invitations** and enter your friend's email.
-2. Choose **Email it**. Your own mail app opens with the message written; press Send. Or copy the message and send it any way you like.
+1. In the town, open **☰ → Residents and invitations** and enter your friend's email. Choose **Create invitation**.
+2. Send it yourself; the town doesn't send email. **Copy message** to paste it into any chat or email, or choose **Open in my mail app** and press Send there.
+
+If it never reached them, choose **New invitation** beside their email to get a fresh message. The old code stops working.
 
 Each code works once, for that address only, for 14 days. The database enforces this, not the page. Sending from your own mail app means no email service to set up or pay for, and the message comes from someone your friend knows.
 

@@ -86,10 +86,11 @@ function Invitation({ email, code, onDone }: { email: string; code: string; onDo
   const words = `You’re invited to ${__TOWN__}, a little pixel old street where we can walk around, play, and chat together.\n\nOpen this link to move in:\n${link}\n\nIf it asks, your invitation code is ${code}. It works once, for this email address, for the next 14 days.`;
   return (
     <div class="invitation" role="status">
-      <p>The invitation for <b>{email}</b> is ready. Send it now: the code can’t be shown again.</p>
+      <p><b>Not sent yet.</b> The town doesn’t send email, so this invitation for <b>{email}</b> is yours to deliver. Copy the message into any chat or email, or open it in your mail app and press Send there.</p>
       <p class="code">{code}</p>
+      <p class="hint">Do it now: the code can’t be shown again. They have to sign up with this exact email address.</p>
       <div class="row">
-        <a class="button primary" href={`mailto:${encodeURIComponent(email)}?subject=${encodeURIComponent(`Come visit ${__TOWN__}!`)}&body=${encodeURIComponent(words)}`}>Email it</a>
+        <a class="button primary" href={`mailto:${encodeURIComponent(email)}?subject=${encodeURIComponent(`Come visit ${__TOWN__}!`)}&body=${encodeURIComponent(words)}`}>Open in my mail app</a>
         <button onClick={() => void navigator.clipboard.writeText(words).then(() => setCopied(true))}>{copied ? 'Copied' : 'Copy message'}</button>
         <button class="quiet" onClick={onDone}>Done</button>
       </div>
@@ -109,17 +110,18 @@ export function Residents({ me, onClose }: { me: string; onClose: () => void }) 
   return (
     <Sheet title="Residents" onClose={onClose}>
       <form class="row" onSubmit={(e) => { e.preventDefault(); void invite(email.trim().toLowerCase()); }}>
-        <label class="grow">Invite someone by email<input required type="email" value={email} autocomplete="off" onInput={(e) => setEmail(e.currentTarget.value)} /></label>
-        <button class="primary" disabled={task.busy}>Invite</button>
+        <label class="grow">Your friend’s email<input required type="email" value={email} autocomplete="off" onInput={(e) => setEmail(e.currentTarget.value)} /></label>
+        <button class="primary" disabled={task.busy}>Create invitation</button>
       </form>
+      <p class="hint">You’ll get a message with a link to send them yourself.</p>
       <Problem text={task.error} />
       {fresh && <Invitation key={fresh.code} {...fresh} onDone={() => setFresh(null)} />}
       <ul class="list">
         {open.filter((i) => i.email !== fresh?.email).map((i) => (
           <li key={i.email}>
-            <div><b>{i.email}</b><span class="tag">{i.expires.getTime() < Date.now() ? 'Expired' : 'Invited'}</span></div>
+            <div><b>{i.email}</b><span class="tag">{i.expires.getTime() < Date.now() ? 'Expired' : 'Not joined yet'}</span></div>
             <span class="row">
-              <button disabled={task.busy} onClick={() => void invite(i.email)}>New code</button>
+              <button disabled={task.busy} onClick={() => void invite(i.email)}>New invitation</button>
               <button disabled={task.busy} onClick={() => task.run(async () => { await api.cancelInvite(i.email); await load(); })}>Cancel</button>
             </span>
           </li>
