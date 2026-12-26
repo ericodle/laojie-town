@@ -879,6 +879,57 @@ try {
   await host.getByRole('button', { name: 'Close builder' }).click();
   assert.equal((await ming.enter(shed)).closed(), 0, 'and opens with it again');
 
+  // A private street is only for people the host has chosen, and nobody else can even tell it's there.
+  const lena = await bot('Lena');
+  const settled = async (who: typeof ming, id: string) => { const c = await who.enter(id); c.send({ t: 'move', x: 100, y: 100, dx: 0, dy: 0, f: 0 }); return c; };
+  const sees = async (who: typeof ming) => ((await (await who.rest(`places?select=id&or=(id.eq.${pier},street.eq.${pier})`)).json()) as unknown[]).length;
+  const [mingOut, lenaOut, lenaIn] = [await settled(ming, pier), await settled(lena, pier), await settled(await bot('Pat'), shed)];
+  await menu('Streets');
+  await pierRow.getByRole('button', { name: 'Make private' }).click();
+  await until('everyone to be shown out', () => [mingOut, lenaOut, lenaIn].every((c) => c.closed() === 4004));
+  assert.deepEqual([await sees(ming), await sees(lena)], [0, 0]);
+  assert.deepEqual([(await ming.enter(pier)).closed(), (await ming.enter(shed)).closed()], [4004, 4004]);
+  const lanterns = await (await fetch(`${BASE}/api/around`, { headers: { authorization: `Bearer ${ming.token}` } })).json() as object;
+  assert.ok(street in lanterns && !(pier in lanterns) && !(shed in lanterns), 'who is there stays private too');
+  // Nobody can let themselves in, or look at the list.
+  assert.equal((await ming.rest('street_guests', { method: 'POST', body: JSON.stringify({ street: pier, person: ming.id }) })).status, 403);
+  assert.deepEqual(await (await ming.rest('street_guests?select=person')).json(), []);
+  assert.deepEqual(await (await ming.rest(`places?id=eq.${pier}`, { method: 'PATCH', body: JSON.stringify({ is_private: false }) })).json(), []);
+  await host.waitForTimeout(300);
+  await shot(host, '80-private-street');
+  await pierRow.getByRole('button', { name: 'Choose who can visit' }).click();
+  const personRow = (name: string) => host.locator('.list > li', { has: host.getByText(name, { exact: true }) });
+  const mingPick = personRow('Ming').getByLabel('Pier 39½');
+  await mingPick.click();
+  await until('Ming to be let in', () => sql(`select count(*) from street_guests where street = '${pier}' and person = '${ming.id}'`) === '1');
+  assert.deepEqual([await sees(ming), await sees(lena)], [2, 0]);
+  const [mingBack, mingShed] = [await settled(ming, pier), await settled(ming, shed)];
+  assert.deepEqual([mingBack.closed(), mingShed.closed(), (await lena.enter(shed)).closed()], [0, 0, 4004]);
+  // Chosen before they have joined.
+  const early = `early-${run}@example.com`;
+  await host.getByLabel('Your friend’s email').fill(early);
+  await host.getByRole('button', { name: 'Create invitation' }).click();
+  await until('their invitation', async () => (await host.locator('.invitation').innerText()).includes(early));
+  await host.locator('.body > .picks').getByLabel('Pier 39½').click();
+  await until('the choice to be kept', () => sql(`select count(*) from street_invites where email = '${early}'`) === '1');
+  await host.waitForTimeout(300);
+  await shot(host, '81-choosing');
+  const earlyIn = (await (await signUp(early, await host.locator('.invitation .code').innerText(), 'Early')).json()) as { user: { id: string } };
+  assert.equal(sql(`select count(*) from street_guests where person = '${earlyIn.user.id}'`) + sql('select count(*) from street_invites'), '10');
+  // Taking it back shows them out of the street and its buildings, and leaves the host alone.
+  await until('the list to settle', () => mingPick.isEnabled());
+  await mingPick.click();
+  await until('Ming to be shown out', () => mingBack.closed() === 4004 && mingShed.closed() === 4004);
+  assert.equal(await sees(ming), 0);
+  // The front door can't be private, and a private street can't be the front door.
+  for (const bad of [`update places set is_private = true where is_home`, `update places set is_home = true where id = '${pier}'`, `update places set is_private = true where id = '${shed}'`]) assert.throws(() => execFileSync('psql', [DB, '-qc', bad], { stdio: 'pipe' }));
+  await host.getByRole('button', { name: 'Close Residents' }).click();
+  await menu('Streets');
+  await pierRow.getByRole('button', { name: 'Open to everyone' }).click();
+  await until('the street to open again', () => sql(`select is_private from places where id = '${pier}'`) === 'f');
+  assert.equal(await sees(lena), 2);
+  await host.getByRole('button', { name: 'Close Streets' }).click();
+
   // A door left behind by a deleted building can still be taken out.
   sql(`delete from places where id = '${shed}'`);
   sql(`update places set data = jsonb_set(data, '{portals}', jsonb_build_array(jsonb_build_object('x', 0, 'y', 0, 'w', data->'w', 'h', data->'h', 'to', '${shed}', 'label', 'Nowhere'))) where id = '${pier}'`);

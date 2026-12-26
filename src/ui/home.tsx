@@ -82,7 +82,7 @@ export function Home({ profile, onProfile, onEnter }: { profile: Profile; onProf
             <h2>Out and about</h2>
             <ul class="list">{streets.map((s) => {
               const names = inside(s);
-              return <li key={s.id}><div><b>{s.name}</b>{!s.published && <span class="tag">Closed</span>}<p>{names.length ? `${names.slice(0, 4).join(', ')}${names.length > 4 ? ` and ${names.length - 4} more` : ''}` : 'Quiet right now'}</p></div><button aria-label={`Go to ${s.name}`} onClick={() => onEnter(s.id)}>Go</button></li>;
+              return <li key={s.id}><div><b>{s.name}</b>{!s.published && <span class="tag">Closed</span>}{s.private && <span class="tag">Private</span>}<p>{names.length ? `${names.slice(0, 4).join(', ')}${names.length > 4 ? ` and ${names.length - 4} more` : ''}` : 'Quiet right now'}</p></div><button aria-label={`Go to ${s.name}`} onClick={() => onEnter(s.id)}>Go</button></li>;
             })}</ul>
           </section>
         </>}
@@ -103,7 +103,7 @@ export function Home({ profile, onProfile, onEnter }: { profile: Profile; onProf
       {panel === 'help' && <Sheet title="How to play" onClose={close}><Help /></Sheet>}
       {panel === 'wardrobe' && <Wardrobe profile={profile} onClose={close} onSaved={(name, next) => { close(); onProfile({ ...profile, name, look: next }); }} />}
       {panel === 'residents' && <Residents me={profile.id} onClose={() => { close(); void task.run(count); }} />}
-      {panel === 'places' && places && <Places places={places} here={null} host={host} reload={loadPlaces} onGo={onEnter} onEdit={(d) => { close(); setEditing(d); }} onClose={close} />}
+      {panel === 'places' && places && <Places places={places} here={null} host={host} reload={loadPlaces} onPeople={() => setPanel('residents')} onGo={onEnter} onEdit={(d) => { close(); setEditing(d); }} onClose={close} />}
     </main>
   );
 }

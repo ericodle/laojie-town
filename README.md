@@ -77,6 +77,8 @@ After signing in, everyone lands on a home screen that shows who is out on each 
 
 A town can have up to five streets, opened from **☰ → Streets → New street**. Start from the Old Street, the Fishing Harbor, or an empty meadow. Each street has its own crowd and its own chat, and can have up to eight buildings with doors to step through. Deleting a street shows everyone out and erases its chat. Closing a street to visitors closes its buildings too.
 
+**Private streets** are only for people you choose. Pick **Make private** on any street but your home street, then open **☰ → Residents and invitations** and tick the streets each person can visit. You can do this for someone who hasn't joined yet, and it applies when they do. To everyone else, a private street and its buildings don't exist: they aren't listed, nobody can see who is there, and a door leading in just says the place isn't open. Untick someone and they are shown out at once.
+
 ### Games
 
 Every street comes with things to do. Rules and scores live under **☰ → Games and scores**.

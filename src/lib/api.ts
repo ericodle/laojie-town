@@ -13,7 +13,7 @@ let auth: InstanceType<typeof AuthClient>;
 let db: PostgrestClient;
 
 export type Profile = { id: string; name: string; look: Look; fresh: boolean; host: boolean; banned: boolean };
-export type PlaceInfo = { id: string; name: string; description: string; published: boolean; home: boolean; /** The street a building stands on, or null for a street. */ street: string | null };
+export type PlaceInfo = { id: string; name: string; description: string; published: boolean; home: boolean; /** Only for people the host has chosen. Streets only; buildings follow theirs. */ private: boolean; /** The street a building stands on, or null for a street. */ street: string | null };
 export type PlaceDoc = PlaceInfo & { place: Place };
 export type SavedGesture = { id: string; mine: boolean; shared: boolean; gesture: Gesture };
 
@@ -123,11 +123,11 @@ export async function cancelInvite(email: string): Promise<void> {
   ok(await db.from('invites').delete().eq('email', email).select('email').single());
 }
 
-type PlaceRow = { id: string; name: string; description: string; is_published: boolean; is_home: boolean; street: string | null; data?: unknown };
-const toInfo = (r: PlaceRow): PlaceInfo => ({ id: r.id, name: r.name, description: r.description, published: r.is_published, home: r.is_home, street: r.street });
+type PlaceRow = { id: string; name: string; description: string; is_published: boolean; is_home: boolean; is_private: boolean; street: string | null; data?: unknown };
+const toInfo = (r: PlaceRow): PlaceInfo => ({ id: r.id, name: r.name, description: r.description, published: r.is_published, home: r.is_home, private: r.is_private, street: r.street });
 
 export async function listPlaces(): Promise<PlaceInfo[]> {
-  return (ok(await db.from('places').select('id,name,description,is_published,is_home,street').order('is_home', { ascending: false }).order('name')) as PlaceRow[]).map(toInfo);
+  return (ok(await db.from('places').select('id,name,description,is_published,is_home,is_private,street').order('is_home', { ascending: false }).order('name')) as PlaceRow[]).map(toInfo);
 }
 
 export async function loadPlace(id: string): Promise<PlaceDoc | null> {
@@ -146,7 +146,36 @@ export async function savePlace(d: PlaceDoc): Promise<void> {
 }
 
 export async function createPlaces(docs: PlaceDoc[]): Promise<void> {
-  ok(await db.from('places').insert(docs.map(toRow)).select('id'));
+  ok(await db.from('places').insert(docs.map((d) => ({ ...toRow(d), is_private: d.private }))).select('id'));
+}
+
+/** Makes a street private, showing out anyone who hasn't been chosen, or opens it to everyone. */
+export async function setPrivate(street: string, on: boolean): Promise<void> {
+  ok(await db.from('places').update({ is_private: on }).eq('id', street).select('id').single());
+  if (on) await closeRooms([street]);
+}
+
+/** Someone who may be let into private streets: a resident by id, or an open invitation by email. */
+export type Guest = { person: string } | { email: string };
+export const guestKey = (g: Guest): string => ('person' in g ? g.person : g.email);
+
+/** Which private streets each resident and each open invitation has been given, by id or email. */
+export async function streetGuests(): Promise<Map<string, Set<string>>> {
+  const [a, b] = await Promise.all([db.from('street_guests').select('street,person'), db.from('street_invites').select('street,email')]);
+  const all = new Map<string, Set<string>>();
+  for (const g of [...(ok(a) as { street: string; person: string }[]), ...(ok(b) as { street: string; email: string }[])]) {
+    const k = guestKey(g);
+    all.set(k, (all.get(k) ?? new Set()).add(g.street));
+  }
+  return all;
+}
+
+/** Lets someone into a private street, or takes that back and shows them out. */
+export async function allow(guest: Guest, street: string, on: boolean): Promise<void> {
+  const table = 'person' in guest ? 'street_guests' : 'street_invites';
+  if (on) { ok(await db.from(table).upsert({ street, ...guest }, { ignoreDuplicates: true }).select('street')); return; }
+  ok(await db.from(table).delete().match({ street, ...guest }).select('street'));
+  if ('person' in guest) await closeRooms([street]);
 }
 
 export async function makeHome(place: string): Promise<void> {
@@ -165,7 +194,7 @@ const UNSWEPT = 'laojie.unswept';
 const unswept = (): string[] => { try { return (JSON.parse(remembered(UNSWEPT) ?? '[]') as unknown[]).filter((x) => typeof x === 'string'); } catch { return []; } };
 
 /**
- * Shows people out of places that no longer exist or are no longer open. Places are
+ * Shows people out of places that no longer exist, or are no longer open to them. Places are
  * remembered until that has worked, since a deleted one can't be picked from a list again.
  */
 export async function closeRooms(ids: string[] = []): Promise<void> {

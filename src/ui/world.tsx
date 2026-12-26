@@ -257,7 +257,7 @@ export function World({ profile, start: door, onProfile, onHome }: { profile: Pr
         </div>
         <Help />
       </Sheet>}
-      {panel === 'places' && places && <Places places={places} here={here?.id ?? null} host={profile.host} reload={loadPlaces} onGo={(id) => void go(id, null)} onEdit={(d) => { close(); setEditing(d); }} onClose={close} />}
+      {panel === 'places' && places && <Places places={places} here={here?.id ?? null} host={profile.host} reload={loadPlaces} onPeople={() => setPanel('residents')} onGo={(id) => void go(id, null)} onEdit={(d) => { close(); setEditing(d); }} onClose={close} />}
       {panel === 'games' && <GameBoard rows={scores} onClose={close} />}
       {panel === 'claw' && <ClawMachine toys={toys} prize={prize} onDrop={(x) => game.current?.play({ t: 'claw', x })} onAgain={playClaw} onClose={close} />}
       {panel === 'boards' && <Boards matches={matches} me={profile.id} host={profile.host} ready={status.s === 'open'} send={(b) => game.current?.play({ t: 'board', ...b }) ?? false} onClose={close} />}

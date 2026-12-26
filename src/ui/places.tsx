@@ -3,15 +3,15 @@ import { useEffect, useState } from 'preact/hooks';
 import { BUILDINGS, THEMES } from '../game/templates.ts';
 import * as api from '../lib/api.ts';
 import type { PlaceDoc, PlaceInfo, Profile } from '../lib/api.ts';
-import { Problem, Sheet, useTask } from './bits.tsx';
+import { Problem, Sheet, Toggle, useTask } from './bits.tsx';
 
 export const MAX_STREETS = 5;
 const MAX_BUILDINGS = 8;
 
 /** Lays out a ready-made street and returns its id. The first one becomes the town's front door. */
-export async function buildStreet(theme = THEMES[0], name = theme.name, first = false): Promise<string> {
+export async function buildStreet(theme = THEMES[0], name = theme.name, first = false, hidden = false): Promise<string> {
   const id = api.newId();
-  await api.createPlaces(theme.make(id, api.newId).map((p) => ({ ...p, name: p.id === id ? name : p.name, published: true, home: false })));
+  await api.createPlaces(theme.make(id, api.newId).map((p) => ({ ...p, name: p.id === id ? name : p.name, published: true, home: false, private: hidden && p.id === id })));
   if (first) await api.makeHome(id);
   return id;
 }
@@ -19,12 +19,14 @@ export async function buildStreet(theme = THEMES[0], name = theme.name, first = 
 function NewStreet({ onBuilt }: { onBuilt: (id: string) => Promise<void> }) {
   const [theme, setTheme] = useState(THEMES[1]);
   const [name, setName] = useState('');
+  const [hidden, setHidden] = useState(false);
   const task = useTask();
   return (
-    <form class="form" onSubmit={(e) => { e.preventDefault(); void task.run(async () => onBuilt(await buildStreet(theme, name.trim() || theme.name))); }}>
+    <form class="form" onSubmit={(e) => { e.preventDefault(); void task.run(async () => onBuilt(await buildStreet(theme, name.trim() || theme.name, false, hidden))); }}>
       <label>Start from<select value={theme.id} onChange={(e) => setTheme(THEMES.find((t) => t.id === e.currentTarget.value) ?? THEMES[0])}>{THEMES.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></label>
       <p class="hint">{theme.description}</p>
       <label>Name<input maxLength={40} value={name} placeholder={theme.name} onInput={(e) => setName(e.currentTarget.value)} /></label>
+      <Toggle label="Private: only people I choose can see it and visit" value={hidden} onChange={setHidden} />
       <Problem text={task.error} />
       <button class="primary" disabled={task.busy}>Open this street</button>
     </form>
@@ -33,7 +35,7 @@ function NewStreet({ onBuilt }: { onBuilt: (id: string) => Promise<void> }) {
 
 function NewBuilding({ street, onDraft, onCancel }: { street: PlaceInfo; onDraft: (d: PlaceDoc) => void; onCancel: () => void }) {
   const [kind, setKind] = useState(BUILDINGS[0]);
-  const draft = () => onDraft({ id: api.newId(), name: kind === BUILDINGS[0] ? 'New building' : kind.name, description: kind === BUILDINGS[0] ? '' : kind.description, published: kind !== BUILDINGS[0], home: false, street: street.id, place: kind.make(street.id, Array.from(street.name).slice(0, 24).join('')) });
+  const draft = () => onDraft({ id: api.newId(), name: kind === BUILDINGS[0] ? 'New building' : kind.name, description: kind === BUILDINGS[0] ? '' : kind.description, published: kind !== BUILDINGS[0], home: false, private: false, street: street.id, place: kind.make(street.id, Array.from(street.name).slice(0, 24).join('')) });
   return (
     <form class="form" onSubmit={(e) => { e.preventDefault(); draft(); }}>
       <label>Building on {street.name}<select value={kind.id} onChange={(e) => setKind(BUILDINGS.find((b) => b.id === e.currentTarget.value) ?? BUILDINGS[0])}>{BUILDINGS.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label>
@@ -43,7 +45,7 @@ function NewBuilding({ street, onDraft, onCancel }: { street: PlaceInfo; onDraft
   );
 }
 
-export function Places({ places, here, host, reload, onGo, onEdit, onClose }: { places: PlaceInfo[]; here: string | null; host: boolean; reload: () => Promise<void>; onGo: (id: string) => void; onEdit: (d: PlaceDoc) => void; onClose: () => void }) {
+export function Places({ places, here, host, reload, onGo, onEdit, onPeople, onClose }: { places: PlaceInfo[]; here: string | null; host: boolean; reload: () => Promise<void>; /** Where the host chooses who may visit private streets. */ onPeople: () => void; onGo: (id: string) => void; onEdit: (d: PlaceDoc) => void; onClose: () => void }) {
   const [adding, setAdding] = useState(false);
   const [plot, setPlot] = useState<string | null>(null);
   const task = useTask();
@@ -55,15 +57,20 @@ export function Places({ places, here, host, reload, onGo, onEdit, onClose }: { 
     const n = inside(p.id).length;
     if (confirm(`Delete “${p.name}”${n ? ` and the ${n === 1 ? 'building' : `${n} buildings`} on it` : ''}? This can’t be undone.`)) void task.run(async () => { try { await api.deletePlace(p.id); } finally { await reload(); } });
   };
+  const hide = (p: PlaceInfo) => {
+    if (confirm(p.private ? `Open “${p.name}” to everyone in town?` : `Make “${p.name}” private? It disappears for everyone you haven’t chosen, and anyone else there now is shown out.`)) void task.run(async () => { try { await api.setPrivate(p.id, !p.private); } finally { await reload(); } });
+  };
   const row = (p: PlaceInfo) => (
     <li key={p.id} class={p.street ? 'building' : ''}>
-      <div><b>{p.name}</b>{p.home && <span class="tag">Home</span>}{!p.published && <span class="tag">Closed</span>}<p>{p.description}</p></div>
+      <div><b>{p.name}</b>{p.home && <span class="tag">Home</span>}{!p.published && <span class="tag">Closed</span>}{p.private && <span class="tag">Private</span>}<p>{p.description}</p></div>
       <span class="row">
         {p.id === here ? <span class="tag">You’re here</span> : <button onClick={() => onGo(p.id)}>Go</button>}
         {host && <>
           <button disabled={task.busy} onClick={() => edit(p.id)}>Edit</button>
           {!p.street && inside(p.id).length < MAX_BUILDINGS && <button onClick={() => { setAdding(false); setPlot(p.id); }}>Add building</button>}
-          {!p.home && !p.street && <button disabled={task.busy} onClick={() => task.run(async () => { await api.makeHome(p.id); await reload(); })}>Set as home</button>}
+          {p.private && <button onClick={onPeople}>Choose who can visit</button>}
+          {!p.home && !p.street && <button disabled={task.busy} onClick={() => hide(p)}>{p.private ? 'Open to everyone' : 'Make private'}</button>}
+          {!p.home && !p.street && !p.private && <button disabled={task.busy} onClick={() => task.run(async () => { await api.makeHome(p.id); await reload(); })}>Set as home</button>}
           {!p.home && p.id !== here && !inside(p.id).some((b) => b.id === here) && <button disabled={task.busy} onClick={() => remove(p)}>Delete</button>}
         </>}
       </span>
@@ -98,14 +105,34 @@ function Invitation({ email, code, onDone }: { email: string; code: string; onDo
   );
 }
 
+/** Which private streets someone may visit. Shown only once there are any. */
+function StreetPicks({ guest, name, streets, chosen, busy, onPick }: { guest: api.Guest; name: string; streets: PlaceInfo[]; chosen: Map<string, Set<string>>; busy: boolean; onPick: (g: api.Guest, street: string, on: boolean) => void }) {
+  if (!streets.length) return null;
+  const mine = chosen.get(api.guestKey(guest));
+  return (
+    <fieldset class="picks" disabled={busy}>
+      <legend>Private streets {name} can visit</legend>
+      {streets.map((s) => <Toggle key={s.id} label={s.name} value={mine?.has(s.id) ?? false} onChange={(on) => onPick(guest, s.id, on)} />)}
+    </fieldset>
+  );
+}
+
 export function Residents({ me, onClose }: { me: string; onClose: () => void }) {
   const [people, setPeople] = useState<Profile[] | null>(null);
   const [open, setOpen] = useState<api.Invite[]>([]);
   const [email, setEmail] = useState('');
   const [fresh, setFresh] = useState<{ email: string; code: string } | null>(null);
   const task = useTask();
-  const load = async () => { const [p, i] = await Promise.all([api.everyone(), api.openInvites()]); setPeople(p); setOpen(i); };
-  useEffect(() => { void task.run(load); }, []);
+  const [streets, setStreets] = useState<PlaceInfo[]>([]);
+  const [chosen, setChosen] = useState<Map<string, Set<string>>>(new Map());
+  const load = async () => {
+    const [p, i, s, c] = await Promise.all([api.everyone(), api.openInvites(), api.listPlaces(), api.streetGuests()]);
+    setPeople(p); setOpen(i); setStreets(s.filter((o) => o.private)); setChosen(c);
+  };
+  const pick = (guest: api.Guest, street: string, on: boolean) => void task.run(async () => { try { await api.allow(guest, street, on); } finally { await load(); } });
+  const picks = (guest: api.Guest, name: string) => <StreetPicks guest={guest} name={name} streets={streets} chosen={chosen} busy={task.busy} onPick={pick} />;
+  // Finishes showing people out, if that failed last time.
+  useEffect(() => { void task.run(async () => { await load(); await api.closeRooms(); }); }, []);
   const invite = (to: string) => task.run(async () => { setFresh({ email: to, code: await api.invite(to) }); setEmail(''); await load(); });
   return (
     <Sheet title="Residents" onClose={onClose}>
@@ -116,6 +143,8 @@ export function Residents({ me, onClose }: { me: string; onClose: () => void }) 
       <p class="hint">You’ll get a message with a link to send them yourself.</p>
       <Problem text={task.error} />
       {fresh && <Invitation key={fresh.code} {...fresh} onDone={() => setFresh(null)} />}
+      {fresh && picks({ email: fresh.email }, fresh.email)}
+      {people && !streets.length && <p class="hint">Everyone can visit every open street. To choose who can visit one, make it private under Streets.</p>}
       <ul class="list">
         {open.filter((i) => i.email !== fresh?.email).map((i) => (
           <li key={i.email}>
@@ -124,12 +153,14 @@ export function Residents({ me, onClose }: { me: string; onClose: () => void }) 
               <button disabled={task.busy} onClick={() => void invite(i.email)}>New invitation</button>
               <button disabled={task.busy} onClick={() => task.run(async () => { await api.cancelInvite(i.email); await load(); })}>Cancel</button>
             </span>
+            {picks({ email: i.email }, i.email)}
           </li>
         ))}
         {people?.map((p) => (
           <li key={p.id}>
             <div><b>{p.name}</b>{p.host && <span class="tag">Host</span>}{p.banned && <span class="tag">Banned</span>}</div>
             {p.id !== me && <span class="row"><button disabled={task.busy} onClick={() => { if (p.banned || confirm(`Ban ${p.name} from town?`)) void task.run(async () => { await api.ban(p.id, !p.banned); await load(); }); }}>{p.banned ? 'Unban' : 'Ban'}</button></span>}
+            {!p.host && !p.banned && picks({ person: p.id }, p.name)}
           </li>
         ))}
       </ul>
