@@ -7,6 +7,8 @@
 
 export class CError extends Error {
   readonly line: number;
+  /** What the program had printed before it stopped. */
+  output = '';
   constructor(message: string, line: number) { super(message); this.line = line; }
 }
 
@@ -672,7 +674,8 @@ export function compile(source: string): Program {
   return {
     signature: (name) => { const f = fns.get(name); return f ? describe(f) : null; },
     run(name, args, most) {
-      return located(() => line, () => {
+      const printed = () => new TextDecoder().decode(new Uint8Array(output));
+      try { return located(() => line, () => {
         state.fill(OUTSIDE);
         sp = GAP; steps = 0; limit = most; depth = 0; line = 1; frame = []; output = [];
         const f = fns.get(name) ?? stop(`There is no function called ${name}`);
@@ -681,8 +684,8 @@ export function compile(source: string): Program {
         // Arrays are set far apart, so that running off the end of one can't land in the next.
         const at = args.map((a) => { if (typeof a === 'number') return a; const from = alloc(a.length); a.forEach((v, i) => { store(from + i, v); }); sp += 256; return from; });
         const value = invoke(f, at);
-        return { value, steps, output: new TextDecoder().decode(new Uint8Array(output)), arrays: args.map((a, i) => (typeof a === 'number' ? null : Array.from(mem.subarray(at[i], at[i] + a.length)))) };
-      });
+        return { value, steps, output: printed(), arrays: args.map((a, i) => (typeof a === 'number' ? null : Array.from(mem.subarray(at[i], at[i] + a.length)))) };
+      }); } catch (e) { if (e instanceof CError) e.output = printed(); throw e; }
     },
   };
 }

@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { remember, remembered } from '../lib/store.ts';
 import type { ShopMsg, ShopState } from '../shared/protocol.ts';
-import { clock, judge, MAX_CODE, trialOf, TRIALS, type Trial, type Verdict } from '../shared/trials.ts';
+import { clock, inputs, judge, MAX_CODE, rehearse, trialOf, TRIALS, type Rehearsal, type Trial } from '../shared/trials.ts';
 import { Sheet } from './bits.tsx';
 
 type Send = (m: ShopMsg) => boolean;
@@ -78,20 +78,60 @@ function Editor({ value, onInput, onRun }: { value: string; onInput: (code: stri
   </>;
 }
 
-function Outcome({ verdict }: { verdict: Exclude<Verdict, { ok: true }> }) {
-  if ('error' in verdict) return <><p class="problem">Line {verdict.line}: {verdict.error}.</p>{verdict.call && <p class="hint">While running <code>{verdict.call}</code></p>}</>;
-  return <>
-    <p class="problem">Not quite.</p>
-    <dl class="case"><dt>Ran</dt><dd><code>{verdict.call}</code></dd><dt>Expected</dt><dd><code>{verdict.want}</code></dd><dt>Got</dt><dd><code>{verdict.got}</code></dd>
-      {verdict.output && <><dt>Printed</dt><dd><pre>{verdict.output}</pre></dd></>}</dl>
-  </>;
+/** Text with the names from the code colored in: arrays one way, and single numbers another. */
+function Words({ text, trial }: { text: string; trial: Trial }) {
+  const all = inputs(trial);
+  return <>{text.split('`').map((part, i) => {
+    if (i % 2 === 0) return part;
+    const v = all.find((o) => o.name === part);
+    return <code key={i} class={v ? (v.array ? 'array' : 'number') : ''}>{part}</code>;
+  })}</>;
+}
+
+/** An array drawn as a row of boxes, with each one's position underneath. */
+const Cells = ({ of }: { of: readonly number[] }) => <span class="cells" role="img" aria-label={`{${of.join(', ')}}`}>{of.map((v, i) => <span key={i}><b>{v}</b><small>{i}</small></span>)}</span>;
+
+function Question({ trial }: { trial: Trial }) {
+  const all = inputs(trial), example = trial.tests[0], answer = trial.answer(...example);
+  return <div class="question">
+    <p><Words text={trial.task} trial={trial} /></p>
+    <h4>What you’re given</h4>
+    <ul>{all.map(({ name, array }) => <li key={name}><code class={array ? 'array' : 'number'}><i>int</i> {name}{array && '[]'}</code><span><b>{array ? 'Array of numbers' : 'Number'}:</b> <Words text={trial.given[name]} trial={trial} /></span></li>)}</ul>
+    <h4>Example</h4>
+    <div class="example">
+      {all.map(({ name, array }, i) => { const v = example[i]; return <span key={name}><code class={array ? 'array' : 'number'}>{name}</code> = {typeof v === 'number' ? <b>{v}</b> : <Cells of={v} />}</span>; })}
+      <span class="answer">→ {typeof answer === 'number' ? <>return <b>{answer}</b></> : <><code class="array">{all[0].name}</code> becomes <Cells of={answer} /></>}</span>
+    </div>
+    <p class="hint">The small numbers are positions, which start at 0: <code class="array">{all[0].name}[0]</code> is {(example[0] as number[])[0]}.</p>
+  </div>;
+}
+
+/** What the last run printed, and how it went. */
+function Terminal({ result, trial }: { result: Rehearsal | null; trial: Trial }) {
+  const returns = typeof trial.answer(...trial.tests[0]) === 'number';
+  const box = useRef<HTMLElement>(null);
+  // On a small screen it may be out of sight.
+  useEffect(() => { if (result) box.current?.scrollIntoView({ block: 'nearest' }); }, [result]);
+  return <section ref={box} class="terminal" aria-label="Output">
+    <h4>Output</h4>
+    <div role="status">
+      {!result ? <p class="dim">Run the example to see what your code does. Anything you print shows up here too, for instance with <code>{'printf("%d\\n", n);'}</code></p> : <>
+        {result.call && <p class="dim">$ <code>{result.call}</code></p>}
+        {result.output && <pre>{result.output}</pre>}
+        {'error' in result ? <p class="bad">Line {result.line}: {result.error}.</p> : <>
+          <dl class="case"><dt>{returns ? 'Returned' : `${inputs(trial)[0].name} is now`}</dt><dd><code>{result.got}</code></dd>{!result.ok && <><dt>Expected</dt><dd><code>{result.want}</code></dd></>}</dl>
+          {result.ok ? <p class="good">✓ The example works. Hand it in to try the other tests.</p> : <p class="bad">Not quite.</p>}
+        </>}
+      </>}
+    </div>
+  </section>;
 }
 
 function Bench({ desk, trial, state, ready, send }: { desk: Desk; trial: Trial; state: ShopState; ready: boolean; send: Send }) {
   const [code, setCode] = useState(() => draftOf(desk, trial));
-  const [verdict, setVerdict] = useState<Verdict | null>(null);
+  const [verdict, setVerdict] = useState<Rehearsal | null>(null);
   const [waiting, setWaiting] = useState(false);
-  useEffect(() => { setWaiting(false); if (state.verdict) setVerdict(state.verdict); }, [state]);
+  useEffect(() => { setWaiting(false); if (state.verdict && !state.verdict.ok) setVerdict(state.verdict); }, [state]);
   // If the room never answers, let them try again.
   useEffect(() => { if (!waiting) return; const t = setTimeout(() => setWaiting(false), 4000); return () => clearTimeout(t); }, [waiting]);
   const edit = (c: string) => { setCode(c); remember(DRAFT, JSON.stringify({ at: desk.at, code: c })); };
@@ -99,19 +139,21 @@ function Bench({ desk, trial, state, ready, send }: { desk: Desk; trial: Trial; 
     if (!ready || waiting) return;
     // Checked here first: the answer comes at once, and only code that works is sent on.
     const v = judge(trial, code, Math.random);
-    setVerdict(v);
-    if (v.ok) setWaiting(send({ go: 'submit', at: desk.at, code }));
+    if (!v.ok) setVerdict(v);
+    else setWaiting(send({ go: 'submit', at: desk.at, code }));
   };
   return <div class="bench">
     <div class="row"><h3>{trial.name}</h3><Clock ms={desk.ms} /></div>
-    <p>{trial.task}</p>
-    <p class="hint">For example: <code>{trial.example}</code></p>
-    <Editor value={code} onInput={edit} onRun={run} />
+    <Question trial={trial} />
+    <div class="work">
+      <div><Editor value={code} onInput={edit} onRun={run} /></div>
+      <Terminal result={verdict} trial={trial} />
+    </div>
     <div class="row">
-      <button class="primary" disabled={!ready || waiting} onClick={run}>{waiting ? 'Checking…' : 'Run and hand in'}</button><span class="hint keys">Ctrl or ⌘ + Enter</span>
+      <button onClick={() => setVerdict(rehearse(trial, code))}>Run the example</button>
+      <button class="primary" disabled={!ready || waiting} onClick={run}>{waiting ? 'Checking…' : 'Hand in'}</button><span class="hint keys">Ctrl or ⌘ + Enter hands in</span>
       <button class="quiet" disabled={!ready} onClick={() => { if (confirm('Give up on this one? Your code and your time will be gone.')) send({ go: 'quit' }); }}>Give up</button>
     </div>
-    <div class="outcome-code" role="status">{verdict && !verdict.ok && <Outcome verdict={verdict} />}</div>
   </div>;
 }
 

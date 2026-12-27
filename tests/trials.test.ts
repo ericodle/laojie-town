@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clock, judge, MAX_CODE, tooFast, trialOf, TRIALS } from '../src/shared/trials.ts';
+import { clock, inputs, judge, MAX_CODE, rehearse, tooFast, trialOf, TRIALS } from '../src/shared/trials.ts';
 
 const SOLUTIONS: Record<string, string> = {
   till: 'int total(int sales[], int n)\n{\n    int sum = 0;\n    for (int i = 0; i < n; i++) sum += sales[i];\n    return sum;\n}\n',
@@ -18,10 +18,24 @@ describe('coding exercises', () => {
   });
   it('show the first thing that went wrong', () => {
     expect(judge(till, SOLUTIONS.till.replace('i = 0', 'i = 1'), Math.random)).toEqual({ ok: false, call: 'total({120, 45, 300}, 3)', want: '465', got: '345', output: '' });
-    expect(judge(till, SOLUTIONS.till.replace('i < n', 'i <= n'), Math.random)).toEqual({ ok: false, call: 'total({120, 45, 300}, 3)', error: 'This reads outside the array', line: 4 });
+    expect(judge(till, SOLUTIONS.till.replace('i < n', 'i <= n'), Math.random)).toEqual({ ok: false, call: 'total({120, 45, 300}, 3)', error: 'This reads outside the array', line: 4, output: '' });
     expect(judge(trialOf('shelf')!, 'void reverse(int shelf[], int n) { printf("%d\\n", n); }', Math.random)).toMatchObject({ got: '{1, 2, 3, 4}', want: '{4, 3, 2, 1}', output: '4\n' });
     expect(judge(till, 'float total(int a[], int n) { return 1; }', Math.random)).toMatchObject({ error: expect.stringContaining('Keep this line') });
     expect(judge(till, ' '.repeat(MAX_CODE + 1), Math.random).ok).toBe(false);
+  });
+  it('explain every input', () => {
+    for (const t of TRIALS) {
+      const names = inputs(t).map((i) => i.name);
+      expect(Object.keys(t.given)).toEqual(names);
+      expect(inputs(t).map((i) => i.array)).toEqual(t.tests[0].map((a) => typeof a !== 'number'));
+      for (const s of [t.task, ...Object.values(t.given)]) s.split('`').forEach((part, i) => { if (i % 2) expect(names).toContain(part); });
+    }
+  });
+  it('can be tried on the example, showing what was printed', () => {
+    const loud = (then: string) => `int total(int sales[], int n) { printf("n is %d\\n", n); ${then} }`;
+    expect(rehearse(till, loud('return 465;'))).toEqual({ ok: true, call: 'total({120, 45, 300}, 3)', want: '465', got: '465', output: 'n is 3\n' });
+    expect(rehearse(till, loud('return sales[n];'))).toMatchObject({ ok: false, error: 'This reads outside the array', output: 'n is 3\n' });
+    expect(judge(till, loud('return 465;'), Math.random)).toMatchObject({ ok: false, call: 'total({7}, 1)', output: 'n is 1\n' });
   });
   it('can’t be passed by memorizing the examples', () => {
     const cheat = 'int total(int a[], int n) { if (n == 0) return 0; if (n == 1) return 7; if (a[0] == 120) return 465; return 25; }';

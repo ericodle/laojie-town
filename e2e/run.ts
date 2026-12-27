@@ -781,12 +781,19 @@ try {
   assert.equal(await editor.evaluate((el) => document.activeElement === el), true, 'ready to type at once');
   await editor.evaluate((el) => { const d = new DataTransfer(); d.setData('text', 'return 465;'); el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true })); });
   await cafe.getByText('Pasting is only for').waitFor();
+  const output = cafe.getByRole('region', { name: 'Output' });
+  await cafe.getByText('Array of numbers:').waitFor();
   // Any faster and the room would take it for pasted code.
   await host.keyboard.type('int sum = 0;\nfor (int i = 1; i < n; i++) {\nsum += sales[i];\n}\nreturn sum;', { delay: 45 });
   assert.equal(await editor.inputValue(), 'int total(int sales[], int n)\n{\n    int sum = 0;\n    for (int i = 1; i < n; i++) {\n        sum += sales[i];\n    }\n    return sum;\n}\n', 'the editor keeps the code tidy');
+  await cafe.getByRole('button', { name: 'Run the example' }).click();
+  await output.getByText('Not quite.').waitFor();
+  await editor.focus();
   await host.keyboard.press('Control+Enter');
   await cafe.getByText('Not quite.').waitFor();
   await cafe.getByText('345', { exact: true }).waitFor();
+  const inView = async () => { const o = (await output.boundingBox())!; return o.y >= 0 && o.y + o.height <= host.viewportSize()!.height; };
+  assert.ok(await inView(), 'the output is in sight on a laptop');
   await shot(host, '64-not-quite');
   // Closing the panel stops nothing and loses nothing.
   await host.keyboard.press('Escape');
@@ -799,10 +806,20 @@ try {
   await host.waitForTimeout(200);
   await shot(host, '65-code-phone');
   assert.equal(await host.evaluate(() => document.querySelector('.sheet')!.scrollWidth <= document.querySelector('.sheet')!.clientWidth), true, 'nothing spills off a phone');
+  await cafe.getByRole('button', { name: 'Run the example' }).click();
+  await until('the output to scroll into sight on a phone', inView);
+  await shot(host, '65-output-phone');
   await host.setViewportSize({ width: 1280, height: 800 });
   await editor.evaluate((el) => { const t = el as HTMLTextAreaElement, i = t.value.indexOf('i = 1') + 4; t.focus(); t.setSelectionRange(i, i + 1); });
   await host.keyboard.type('0');
-  await cafe.getByRole('button', { name: 'Run and hand in' }).click();
+  // Printing shows up in the output, and trying the example doesn't hand anything in.
+  await editor.evaluate((el) => { const t = el as HTMLTextAreaElement, i = t.value.indexOf('    return'); t.setSelectionRange(i, i); });
+  await host.keyboard.type('printf("n is %d\\n", n);', { delay: 45 });
+  await cafe.getByRole('button', { name: 'Run the example' }).click();
+  await output.getByText('n is 3', { exact: true }).waitFor();
+  await output.getByText('The example works.').waitFor();
+  await shot(host, '66-output');
+  await cafe.getByRole('button', { name: 'Hand in' }).click();
   await cafe.getByText(/Solved in 0:\d\d\.\d!/).waitFor();
   assert.equal(await cafe.locator('.times li').count(), 2);
   await shot(host, '66-solved');
