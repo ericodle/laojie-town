@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { dropEngine, loadEngine } from '../lib/engine.ts';
 import { remember, remembered } from '../lib/store.ts';
+import { CHEATS } from '../shared/cheats.ts';
 import type { Engine } from '../shared/js.ts';
 import type { ShopMsg, ShopState } from '../shared/protocol.ts';
 import { clock, inputs, judge, MAX_CODE, rehearse, starter, trialOf, TRIALS, type Rehearsal, type Trial } from '../shared/trials.ts';
@@ -128,6 +129,15 @@ function Terminal({ result, trial }: { result: Rehearsal | null; trial: Trial })
   </section>;
 }
 
+/** The basics of the language, for anyone new to it. The clock doesn't wait while they read. */
+const Cheats = () => <details class="cheats">
+  <summary>JavaScript cheat sheet</summary>
+  <div>{CHEATS.map(({ name, code }) => <section key={name}>
+    <h4>{name}</h4>
+    <pre>{code.split('\n').map((line) => { const at = line.indexOf('//'); return at < 0 ? `${line}\n` : <>{line.slice(0, at)}<i>{line.slice(at)}</i>{'\n'}</>; })}</pre>
+  </section>)}</div>
+</details>;
+
 function Bench({ engine, desk, trial, state, ready, send }: { engine: Engine; desk: Desk; trial: Trial; state: ShopState; ready: boolean; send: Send }) {
   const [code, setCode] = useState(() => draftOf(desk, trial));
   const [verdict, setVerdict] = useState<Rehearsal | null>(null);
@@ -154,7 +164,7 @@ function Bench({ engine, desk, trial, state, ready, send }: { engine: Engine; de
     <Question trial={trial} />
     <div class="work">
       <div><Editor value={code} onInput={edit} onRun={run} /></div>
-      <Terminal result={verdict} trial={trial} />
+      <div><Terminal result={verdict} trial={trial} /><Cheats /></div>
     </div>
     {crashed && <p class="problem" role="alert">The computer crashed. Close this panel and open it again. Your code is safe.</p>}
     <div class="row">
@@ -189,6 +199,7 @@ function Counter({ state, me, ready, send }: { state: ShopState; me: string; rea
   return <>
     <p>Write a short JavaScript function, as fast as you can. The clock starts when you open an exercise, and stops when your code passes every test.</p>
     <p class="note">⌨️ Best played on a computer with a real keyboard. Typing code on a phone is slow going.</p>
+    <Cheats />
     <ul class="list trials">{TRIALS.map((t) => <li key={t.id}>
       <div><b>{t.name}</b><p>{LEVEL[t.level]}</p></div>
       <button disabled={!ready} aria-label={`Start ${t.name}`} onClick={() => send({ go: 'start', trial: t.id })}>Start</button>

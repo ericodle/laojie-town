@@ -787,6 +787,10 @@ try {
   await cafe.locator('.trials li', { hasText: 'Count the till' }).locator('.times', { hasText: 'Ming' }).waitFor();
   await host.waitForTimeout(300);
   await shot(host, '63-exercises');
+  const sheet = cafe.getByText('JavaScript cheat sheet');
+  await sheet.click();
+  await cafe.getByText('Repeat for each value').waitFor();
+  await shot(host, '63-cheat-sheet');
   await cafe.getByRole('button', { name: 'Start Count the till' }).click();
   await editor.waitFor();
   assert.equal(await editor.evaluate((el) => document.activeElement === el), true, 'ready to type at once');
@@ -806,6 +810,11 @@ try {
   const inView = async () => { const o = (await output.boundingBox())!; return o.y >= 0 && o.y + o.height <= host.viewportSize()!.height; };
   assert.ok(await inView(), 'the output is in sight on a laptop');
   await shot(host, '64-not-quite');
+  await sheet.click();
+  await cafe.getByText('Repeat for each value').scrollIntoViewIfNeeded();
+  await shot(host, '64-cheat-sheet');
+  const typing = (await editor.boundingBox())!;
+  assert.ok(typing.y >= 0 && typing.y + typing.height <= host.viewportSize()!.height, 'the code stays in sight beside the cheat sheet');
   // Closing the panel stops nothing and loses nothing.
   await host.keyboard.press('Escape');
   await cafe.waitFor({ state: 'detached' });
@@ -820,6 +829,10 @@ try {
   await cafe.getByRole('button', { name: 'Run the example' }).click();
   await until('the output to scroll into sight on a phone', inView);
   await shot(host, '65-output-phone');
+  await sheet.click();
+  await cafe.getByText('Repeat for each value').scrollIntoViewIfNeeded();
+  await shot(host, '65-cheat-sheet-phone');
+  assert.equal(await host.evaluate(() => document.querySelector('.sheet')!.scrollWidth <= document.querySelector('.sheet')!.clientWidth), true, 'the cheat sheet fits a phone');
   await host.setViewportSize({ width: 1280, height: 800 });
   await editor.evaluate((el) => { const t = el as HTMLTextAreaElement, i = t.value.indexOf('i = 1') + 4; t.focus(); t.setSelectionRange(i, i + 1); });
   await host.keyboard.type('0');

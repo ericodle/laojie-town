@@ -1,6 +1,8 @@
 import variant from '@jitl/quickjs-wasmfile-release-sync';
 import { newQuickJSWASMModuleFromVariant } from 'quickjs-emscripten-core';
 import { describe, expect, it } from 'vitest';
+import { CHEATS } from '../src/shared/cheats.ts';
+import { runJs } from '../src/shared/js.ts';
 import { clock, inputs, judge, MAX_CODE, rehearse, starter, tooFast, trialOf, TRIALS } from '../src/shared/trials.ts';
 
 const engine = await newQuickJSWASMModuleFromVariant(variant);
@@ -20,6 +22,15 @@ describe('coding exercises', () => {
   it.each(TRIALS.map((t) => [t.id, t] as const))('%s can be solved, but not by its starter', (id, t) => {
     for (const s of SOLUTIONS[id]) for (let i = 0; i < 20; i++) expect(judge(engine, t, s, Math.random)).toEqual({ ok: true });
     expect(judge(engine, t, starter(t), Math.random)).toMatchObject({ ok: false, got: 'undefined' });
+  });
+  it.each(CHEATS.map((c) => [c.name, c.code] as const))('the cheat sheet is right: %s', (_, code) => {
+    // Lines without a semicolon or brace say what they give, so print those and compare.
+    const says = (line: string) => /^([^;{}]+?) +\/\/ (.+)$/.exec(line);
+    const lines = code.split('\n'), program = lines.map((l) => { const m = says(l); return m ? `console.log(${m[1]});` : l; }).join('\n');
+    const { output } = runJs(engine, `function sheet() {\n${program}\n}`, (p) => p.call('sheet', []));
+    const want = lines.flatMap((l) => says(l)?.[2] ?? []);
+    if (want.length) expect(output.trim().split('\n')).toEqual(want);
+    else expect(output).not.toBe('');
   });
   it('explain every input', () => {
     for (const t of TRIALS) {

@@ -325,6 +325,14 @@ textarea.code { font: 16px/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospa
 .terminal pre { max-height: 200px; overflow: auto; }
 .terminal .good { color: #9be08a; }
 .terminal .bad { color: #ff9d8f; }
+.cheats { min-width: 0; }
+.cheats > div { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr)); gap: 12px; }
+/* Beside the editor it scrolls by itself, so that the code stays in sight. */
+.work .cheats > div { max-height: 260px; overflow-y: auto; }
+.cheats section { display: grid; align-content: start; gap: 4px; min-width: 0; }
+.cheats h4 { margin: 0; font-size: .85rem; color: var(--muted); }
+.cheats pre { margin: 0; padding: 8px 10px; font: .85rem/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospace; white-space: pre; overflow-x: auto; color: #d7f5d0; background: #1c2b2c; }
+.cheats i { color: #a3b0ab; font-style: normal; }
 .trials li { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
 .trials .times, .trials li > .hint { grid-column: 1 / -1; }
 .times { counter-reset: place; max-width: 420px; }
