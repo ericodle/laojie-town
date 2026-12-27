@@ -20,9 +20,11 @@
     "db:seed": "node scripts/seed.ts"
   },
   "dependencies": {
+    "@jitl/quickjs-wasmfile-release-sync": "^0.32.0",
     "@supabase/auth-js": "^2.121.0",
     "@supabase/postgrest-js": "^2.121.0",
-    "preact": "^11.3.0"
+    "preact": "^11.3.0",
+    "quickjs-emscripten-core": "^0.32.0"
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "^2.2.3",

@@ -732,7 +732,7 @@ try {
   await host.setViewportSize({ width: 1280, height: 800 });
   pupil.ws.close();
 
-  step('the computer shop: C against the clock, marked by the room');
+  step('the computer shop: JavaScript against the clock, marked by the room');
   const lab = sql(`select id from places where street = '${street}' and name like '%Computer Shop'`);
   const pc = JSON.parse(sql(`select p from places, jsonb_array_elements(data->'props') p where id = '${lab}' and p->>'k' = 'computer' limit 1`)) as { x: number; y: number };
   assert.equal(sql(`select p->>'to' from places, jsonb_array_elements(data->'portals') p where id = '${street}' and p->>'label' = 'Computer shop'`), lab, 'the street has a door to the shop');
@@ -746,28 +746,39 @@ try {
   const coder = await ming.enter(lab);
   const shops = () => coder.got.filter((x) => x.t === 'shop');
   const atDesk = async (h: object) => { const n = shops().length; coder.send({ t: 'shop', ...h }); await until(`an answer to ${JSON.stringify(h)}`, () => shops().length > n); return shops().pop()!; };
-  const TILL = 'int total(int sales[], int n) { int s = 0; while (n--) s += *sales++; return s; }';
+  const TILL = 'function total(sales) { let s = 0; for (const n of sales) s += n; return s; }';
   // What the room refuses: exercises that don't exist, code for another sitting, wrong code, endless code, and pasted code.
   assert.equal((await atDesk({ go: 'start', trial: 'nothing' })).desk, null);
-  let sit = await atDesk({ go: 'start', trial: 'till' });
-  assert.equal(sit.desk.trial, 'till');
-  assert.equal((await atDesk({ go: 'submit', at: sit.desk.at - 1, code: TILL })).desk.trial, 'till', 'code from another sitting is ignored');
+  let sit = await atDesk({ go: 'start', trial: 'js-till' });
+  assert.equal(sit.desk.trial, 'js-till');
+  assert.equal((await atDesk({ go: 'submit', at: sit.desk.at - 1, code: TILL })).desk.trial, 'js-till', 'code from another sitting is ignored');
   assert.equal((await atDesk({ go: 'submit', at: sit.desk.at, code: TILL.replace('s = 0', 's = 1') })).verdict.want, '465');
-  assert.match((await atDesk({ go: 'submit', at: sit.desk.at, code: TILL.replace('n--', '1') })).verdict.error, /outside the array/);
-  assert.match((await atDesk({ go: 'submit', at: sit.desk.at, code: TILL.replace('while', 'while (1); while') })).verdict.error, /taking too long/);
+  assert.match((await atDesk({ go: 'submit', at: sit.desk.at, code: TILL.replace('+= n', '+= m') })).verdict.error, /'m' is not defined/);
+  assert.match((await atDesk({ go: 'submit', at: sit.desk.at, code: TILL.replace('let', 'for (;;); let') })).verdict.error, /taking too long/);
   // The room has had enough of quick attempts, and needs a few seconds.
   await host.waitForTimeout(4000);
   await atDesk({ go: 'quit' });
-  sit = await atDesk({ go: 'start', trial: 'till' });
+  sit = await atDesk({ go: 'start', trial: 'js-till' });
   const rush = await atDesk({ go: 'submit', at: sit.desk.at, code: TILL });
-  assert.deepEqual([rush.done.pasted, rush.desk, rush.boards.till.top.length], [true, null, 0], 'pasted code doesn’t count');
+  assert.deepEqual([rush.done.pasted, rush.desk, rush.boards['js-till'].top.length], [true, null, 0], 'pasted code doesn’t count');
   await host.waitForTimeout(4000);
-  sit = await atDesk({ go: 'start', trial: 'till' });
+  sit = await atDesk({ go: 'start', trial: 'js-till' });
   await host.waitForTimeout(3000);
-  assert.equal((await atDesk({ go: 'start', trial: 'part' })).desk.at, sit.desk.at, 'the clock can’t be restarted by starting again');
+  assert.equal((await atDesk({ go: 'start', trial: 'js-part' })).desk.at, sit.desk.at, 'the clock can’t be restarted by starting again');
   const solved = await atDesk({ go: 'submit', at: sit.desk.at, code: TILL });
-  assert.ok(solved.done.ms >= 3000 && solved.done.rank === 1 && solved.boards.till.mine === solved.done.ms);
+  assert.ok(solved.done.ms >= 3000 && solved.done.rank === 1 && solved.boards['js-till'].mine === solved.done.ms);
   await host.getByRole('list', { name: 'Chat' }).getByText('solved “Count the till” in').waitFor();
+
+  // Code that finds a way to hold up the room costs its sender the use of the computers, and nobody else.
+  await host.waitForTimeout(4000);
+  sit = await atDesk({ go: 'start', trial: 'js-till' });
+  const slow = 'function total() { const a = Array(20000).fill(1); for (;;) { a.includes(2); a.includes(2); a.includes(2); a.includes(2); } }';
+  assert.match((await atDesk({ go: 'submit', at: sit.desk.at, code: slow })).verdict.error, /taking too long/);
+  await host.waitForTimeout(3000);
+  const notes = coder.got.length;
+  coder.send({ t: 'shop', go: 'submit', at: sit.desk.at, code: TILL });
+  await until('the shop to turn them away', () => coder.got.slice(notes).some((x) => x.t === 'note' && /held up everyone/.test(x.text)));
+  await atDesk({ go: 'quit' });
 
   // The same thing by hand, at the keyboard.
   await use.filter({ hasText: '寫程式' }).click();
@@ -784,8 +795,8 @@ try {
   const output = cafe.getByRole('region', { name: 'Output' });
   await cafe.getByText('Array of numbers:').waitFor();
   // Any faster and the room would take it for pasted code.
-  await host.keyboard.type('int sum = 0;\nfor (int i = 1; i < n; i++) {\nsum += sales[i];\n}\nreturn sum;', { delay: 45 });
-  assert.equal(await editor.inputValue(), 'int total(int sales[], int n)\n{\n    int sum = 0;\n    for (int i = 1; i < n; i++) {\n        sum += sales[i];\n    }\n    return sum;\n}\n', 'the editor keeps the code tidy');
+  await host.keyboard.type('let sum = 0;\nfor (let i = 1; i < sales.length; i++) {\nsum += sales[i];\n}\nreturn sum;', { delay: 45 });
+  assert.equal(await editor.inputValue(), 'function total(sales) {\n    let sum = 0;\n    for (let i = 1; i < sales.length; i++) {\n        sum += sales[i];\n    }\n    return sum;\n}\n', 'the editor keeps the code tidy');
   await cafe.getByRole('button', { name: 'Run the example' }).click();
   await output.getByText('Not quite.').waitFor();
   await editor.focus();
@@ -801,7 +812,7 @@ try {
   await use.filter({ hasText: '寫程式' }).click();
   await editor.waitFor();
   const draft = await editor.inputValue();
-  assert.ok(draft.includes('int i = 1'), 'the draft is kept');
+  assert.ok(draft.includes('let i = 1'), 'the draft is kept');
   await host.setViewportSize({ width: 390, height: 844 });
   await host.waitForTimeout(200);
   await shot(host, '65-code-phone');
@@ -814,9 +825,9 @@ try {
   await host.keyboard.type('0');
   // Printing shows up in the output, and trying the example doesn't hand anything in.
   await editor.evaluate((el) => { const t = el as HTMLTextAreaElement, i = t.value.indexOf('    return'); t.setSelectionRange(i, i); });
-  await host.keyboard.type('printf("n is %d\\n", n);', { delay: 45 });
+  await host.keyboard.type('console.log("selling", sales);', { delay: 45 });
   await cafe.getByRole('button', { name: 'Run the example' }).click();
-  await output.getByText('n is 3', { exact: true }).waitFor();
+  await output.getByText('selling [120, 45, 300]', { exact: true }).waitFor();
   await output.getByText('The example works.').waitFor();
   await shot(host, '66-output');
   await cafe.getByRole('button', { name: 'Hand in' }).click();

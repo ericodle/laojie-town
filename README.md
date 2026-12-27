@@ -5,7 +5,7 @@ A small pixel-art town to wander with friends and family, modeled on Taiwan's ol
 - **Places:** hosts build streets, shops, and rooms in the browser and join them with portals. Edits appear live for whoever is there.
 - **Characters:** layered hair, faces, clothes, hats, bags, and things to hold, in any color, plus shirt art you draw yourself.
 - **Gestures:** pose a figure by dragging its joints, string poses into an animation, and share it with the town.
-- **Things to do:** ride scooters and bicycles, sit at a table, sip tea, pet the cats, play the claw machine, play chess, train in the martial hall, race to write C in the computer shop, beat the drum, or sneak around on tiptoe.
+- **Things to do:** ride scooters and bicycles, sit at a table, sip tea, pet the cats, play the claw machine, play chess, train in the martial hall, race to write JavaScript in the computer shop, beat the drum, or sneak around on tiptoe.
 - **Chat:** speech bubbles and history per place, with delete, mute, kick, and ban.
 - **App:** installs from the browser on desktop, Android, and iPhone. Built for browsers from about 2021 on (Chrome 96, Safari 15, Firefox 95).
 
@@ -92,7 +92,7 @@ Every street comes with things to do. Rules and scores live under **☰ → Game
 - **Rock, paper, scissors**: tap someone and choose your hand
 - **Xiangqi (象棋) and western chess** at a chess table
 - **Martial hall (武館)**: train a fighter and climb past ten opponents, at any wooden dummy
-- **Computer shop (光華電腦)**: solve short C exercises against the clock, at any computer desk
+- **Computer shop (光華電腦)**: solve short JavaScript exercises against the clock, at any computer desk
 
 Board games have no clock. Sit down together, or make a move whenever you drop by: the game waits on the server, and the home screen says when it's your turn. Anyone can watch. Each person can have six games going in a place, and the last 20 finished ones stay on view. If someone never comes back, whoever is waiting can close the game without a result after 14 days, and the host can at any time.
 
@@ -100,7 +100,7 @@ In the martial hall, you see what your opponent is about to do, choose a techniq
 
 In the computer shop, you pick one of six exercises, all about arrays, and write the function it asks for. The clock starts when the exercise opens and stops when your code passes every test. Each exercise has its own leaderboard with everyone's fastest time, and you can try again as often as you like. It's best played on a computer with a real keyboard, since typing code on a phone is slow. **Run the example** shows what your code returns and anything it prints, without handing it in.
 
-There is no compiler behind it. `src/shared/c.ts` is a small C interpreter that runs in the browser and again in the room, which has the final say. It covers `int`, `char`, `bool`, `double` and their relatives, arrays, pointers, strings, functions, every kind of loop, `switch`, `printf`, and a few library functions, but not `struct` or `malloc`. It also catches mistakes real C would let slide, such as reading past the end of an array. To add an exercise, add an entry to `src/shared/trials.ts`.
+The code runs in [QuickJS](https://github.com/justjake/quickjs-emscripten), a complete JavaScript engine in a box of its own, so it can't touch the page or the room. It runs in the browser first and again in the room, which has the final say. Each test may use only a little time and memory, because the room shares its thread with everyone in it. If someone's code still holds up the room, that shop takes no more code from them for a day. To add an exercise, add an entry to `src/shared/trials.ts`.
 
 The Old Street comes with a teahouse, a martial hall, and a computer shop. To add any of them to a street you already have, open **☰ → Streets → Add building** and pick it from the list, save it, then edit the street and add a portal at its door. To put a chess table, a wooden dummy, or a computer desk in a place you already have, edit it and look under **Scenery**. Games belong to the place rather than the table, so moving the table loses nothing, but deleting the place does. The same goes for fighters and coding times.
 

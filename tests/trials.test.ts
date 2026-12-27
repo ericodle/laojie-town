@@ -1,55 +1,78 @@
+import variant from '@jitl/quickjs-wasmfile-release-sync';
+import { newQuickJSWASMModuleFromVariant } from 'quickjs-emscripten-core';
 import { describe, expect, it } from 'vitest';
-import { clock, inputs, judge, MAX_CODE, rehearse, tooFast, trialOf, TRIALS } from '../src/shared/trials.ts';
+import { clock, inputs, judge, MAX_CODE, rehearse, starter, tooFast, trialOf, TRIALS } from '../src/shared/trials.ts';
 
-const SOLUTIONS: Record<string, string> = {
-  till: 'int total(int sales[], int n)\n{\n    int sum = 0;\n    for (int i = 0; i < n; i++) sum += sales[i];\n    return sum;\n}\n',
-  monitor: 'int biggest(int sizes[], int n)\n{\n    int max = sizes[0];\n    for (int i = 1; i < n; i++) if (sizes[i] > max) max = sizes[i];\n    return max;\n}\n',
-  budget: '#include <stdio.h>\nint affordable(int *prices, int n, int budget)\n{\n    int c = 0;\n    while (n-- > 0) if (*prices++ <= budget) c++;\n    return c;\n}\nint main(void) { return 0; }\n',
-  part: 'int find(int parts[], int n, int wanted)\n{\n    for (int i = 0; i < n; i++) { if (parts[i] == wanted) { return i; } }\n    return -1;\n}\n',
-  shelf: 'void swap(int *a, int *b) { int t = *a; *a = *b; *b = t; }\nvoid reverse(int shelf[], int n)\n{\n    for (int i = 0; i < n / 2; i++) swap(&shelf[i], &shelf[n - 1 - i]);\n}\n',
-  cables: 'void sort(int cables[], int n)\n{\n    for (int i = 0; i < n; i++)\n        for (int j = 0; j < n - 1; j++)\n            if (cables[j] > cables[j + 1]) { int t = cables[j]; cables[j] = cables[j + 1]; cables[j + 1] = t; }\n}\n',
+const engine = await newQuickJSWASMModuleFromVariant(variant);
+const SOLUTIONS: Record<string, string[]> = {
+  'js-till': ['function total(sales) {\n    let sum = 0;\n    for (let i = 0; i < sales.length; i++) {\n        sum += sales[i];\n    }\n    return sum;\n}\n', 'const total = (sales) => sales.reduce((a, b) => a + b, 0);'],
+  'js-monitor': ['function biggest(sizes) { return Math.max(...sizes); }', 'function biggest(sizes) { let max = sizes[0]; for (const s of sizes) if (s > max) max = s; return max; }'],
+  'js-budget': ['function affordable(prices, budget) { return prices.filter((p) => p <= budget).length; }'],
+  'js-part': ['function find(parts, wanted) { return parts.indexOf(wanted); }'],
+  'js-shelf': ['function reverse(shelf) { return shelf.reverse(); }', 'function reverse(shelf) { const out = []; for (const n of shelf) out.unshift(n); return out; }'],
+  'js-cables': ['function sort(cables) { return cables.sort((a, b) => a - b); }'],
 };
-const till = trialOf('till')!;
+const till = trialOf('js-till')!, LOOP = SOLUTIONS['js-till'][0];
+const body = (b: string) => `function total(sales) {\n    ${b}\n}\n`;
+const attempt = (code: string) => rehearse(engine, till, code);
 
 describe('coding exercises', () => {
   it.each(TRIALS.map((t) => [t.id, t] as const))('%s can be solved, but not by its starter', (id, t) => {
-    for (let i = 0; i < 50; i++) expect(judge(t, SOLUTIONS[id], Math.random)).toEqual({ ok: true });
-    expect(judge(t, t.starter, Math.random).ok).toBe(false);
-  });
-  it('show the first thing that went wrong', () => {
-    expect(judge(till, SOLUTIONS.till.replace('i = 0', 'i = 1'), Math.random)).toEqual({ ok: false, call: 'total({120, 45, 300}, 3)', want: '465', got: '345', output: '' });
-    expect(judge(till, SOLUTIONS.till.replace('i < n', 'i <= n'), Math.random)).toEqual({ ok: false, call: 'total({120, 45, 300}, 3)', error: 'This reads outside the array', line: 4, output: '' });
-    expect(judge(trialOf('shelf')!, 'void reverse(int shelf[], int n) { printf("%d\\n", n); }', Math.random)).toMatchObject({ got: '{1, 2, 3, 4}', want: '{4, 3, 2, 1}', output: '4\n' });
-    expect(judge(till, 'float total(int a[], int n) { return 1; }', Math.random)).toMatchObject({ error: expect.stringContaining('Keep this line') });
-    expect(judge(till, ' '.repeat(MAX_CODE + 1), Math.random).ok).toBe(false);
+    for (const s of SOLUTIONS[id]) for (let i = 0; i < 20; i++) expect(judge(engine, t, s, Math.random)).toEqual({ ok: true });
+    expect(judge(engine, t, starter(t), Math.random)).toMatchObject({ ok: false, got: 'undefined' });
   });
   it('explain every input', () => {
     for (const t of TRIALS) {
       const names = inputs(t).map((i) => i.name);
-      expect(Object.keys(t.given)).toEqual(names);
-      expect(inputs(t).map((i) => i.array)).toEqual(t.tests[0].map((a) => typeof a !== 'number'));
+      for (const args of t.tests) expect(args).toHaveLength(names.length);
       for (const s of [t.task, ...Object.values(t.given)]) s.split('`').forEach((part, i) => { if (i % 2) expect(names).toContain(part); });
     }
   });
-  it('can be tried on the example, showing what was printed', () => {
-    const loud = (then: string) => `int total(int sales[], int n) { printf("n is %d\\n", n); ${then} }`;
-    expect(rehearse(till, loud('return 465;'))).toEqual({ ok: true, call: 'total({120, 45, 300}, 3)', want: '465', got: '465', output: 'n is 3\n' });
-    expect(rehearse(till, loud('return sales[n];'))).toMatchObject({ ok: false, error: 'This reads outside the array', output: 'n is 3\n' });
-    expect(judge(till, loud('return 465;'), Math.random)).toMatchObject({ ok: false, call: 'total({7}, 1)', output: 'n is 1\n' });
+  it('show the first thing that went wrong', () => {
+    expect(judge(engine, till, LOOP.replace('i = 0', 'i = 1'), Math.random)).toEqual({ ok: false, call: 'total([120, 45, 300])', want: '465', got: '345', output: '' });
+    expect(judge(engine, trialOf('js-cables')!, 'function sort(c) { return c.sort(); }', Math.random)).toMatchObject({ got: '[12, 30, 5, 5]', want: '[5, 5, 12, 30]' });
+    expect(attempt(body('return "465";'))).toMatchObject({ ok: false, got: '"465"', want: '465' });
+    expect(attempt('function other() {}')).toMatchObject({ ok: false, error: 'There is no function called total' });
+    expect(attempt(' '.repeat(MAX_CODE + 1)).ok).toBe(false);
+  });
+  it('say where code went wrong, in plain words', () => {
+    expect(attempt(body('return totl;'))).toMatchObject({ line: 2, error: 'ReferenceError: \'totl\' is not defined', call: 'total([120, 45, 300])' });
+    expect(attempt(body('let x = ;'))).toMatchObject({ line: 2, error: expect.stringContaining('SyntaxError') });
+    expect(attempt('function total(sales) {')).toMatchObject({ error: expect.stringContaining('ends too soon') });
+    expect(attempt(body('return total(sales);'))).toMatchObject({ line: 2, error: expect.stringContaining('keeps calling itself') });
+    expect(attempt(body('throw "no";'))).toMatchObject({ error: 'Uncaught: "no"' });
+  });
+  it('show what was printed, even when the code then stops', () => {
+    expect(attempt(body('console.log("got", sales, { a: [1, "b"] }, null); return 465;'))).toEqual({ ok: true, call: 'total([120, 45, 300])', want: '465', got: '465', output: 'got [120, 45, 300] {a: [1, "b"]} null\n' });
+    expect(attempt(body('console.log(sales.length); return sales.a.b;'))).toMatchObject({ ok: false, line: 2, output: '3\n' });
+    const loud = attempt(body('for (let i = 0; i < 9000; i++) console.log("loud"); return 465;'));
+    expect(loud.output!.length).toBeLessThanOrEqual(2000);
+    expect(attempt(body('const a = []; a.push(a); console.log(a, new Map([[1, new Set([2])]]), total); return 465;'))).toMatchObject({ ok: true, output: expect.stringContaining('Map {1 => Set {2}} [function total]') });
   });
   it('can’t be passed by memorizing the examples', () => {
-    const cheat = 'int total(int a[], int n) { if (n == 0) return 0; if (n == 1) return 7; if (a[0] == 120) return 465; return 25; }';
-    expect(judge(till, cheat, Math.random).ok).toBe(false);
+    expect(judge(engine, till, body('return { 0: 0, 1: 7 }[sales.length] ?? (sales[0] === 120 ? 465 : 25);'), Math.random).ok).toBe(false);
   });
-  it('stay cheap enough for the room to mark', () => {
-    // Every path has been warmed up by now, except in a room that has just woken; this only guards against a blowup.
-    const hog = 'int total(int a[], int n) { int s = 0; for (int i = 0; i < n; i++) s += a[i]; if (n != 3) for (;;); return s; }', start = performance.now();
-    expect(judge(till, hog, Math.random)).toMatchObject({ error: expect.stringContaining('too long') });
-    expect(performance.now() - start).toBeLessThan(100);
+  it('run in a box: nothing outside it can be reached', () => {
+    for (const name of ['process', 'fetch', 'window', 'document', 'require', 'WebSocket', 'print', 'localStorage']) expect(attempt(body(`return typeof ${name};`))).toMatchObject({ got: '"undefined"' });
+    (globalThis as { marker?: number }).marker = 1;
+    expect(attempt(body('return Function("return typeof marker")();'))).toMatchObject({ got: '"undefined"' });
+    // Nothing is left behind for the next run.
+    attempt('Array.prototype.join = null; globalThis.left = 1; const total = () => 1;');
+    expect(attempt(body('return typeof left + [1, 2].join();'))).toMatchObject({ got: '"undefined1,2"' });
+  });
+  it('stop code that would hold up the room, and carry on afterwards', () => {
+    const hogs = ['for (;;);', 'while (true) { try { total([]); } catch { } }', 'const a = []; for (;;) a.push("x".repeat(1000) + a.length);', 'return "x".repeat(1e9);', 'return new Array(1e9).fill(0);', 'return /(a+)+$/.test("a".repeat(40) + "b");', 'let a = []; for (let i = 0; i < 20000; i++) a = [a]; return JSON.stringify(a);'];
+    for (const hog of hogs) {
+      const start = performance.now();
+      expect(attempt(body(hog)), hog).toMatchObject({ ok: false, error: expect.stringMatching(/too long|too much memory|keeps calling|string length/) });
+      // Most stop within a few milliseconds. The worst of these, which catches its own crashes, takes about a second.
+      expect(performance.now() - start, hog).toBeLessThan(3000);
+      expect(attempt(LOOP).ok).toBe(true);
+    }
   });
   it('tell typing from pasting', () => {
-    expect(tooFast(till, SOLUTIONS.till, 1000)).toBe(true);
-    expect(tooFast(till, SOLUTIONS.till, 15000)).toBe(false);
+    expect(tooFast(till, LOOP, 1000)).toBe(true);
+    expect(tooFast(till, LOOP, 15000)).toBe(false);
   });
   it('show times plainly', () => {
     expect([0, 9999, 83499, 3600000, 3725900].map(clock)).toEqual(['0:00.0', '0:09.9', '1:23.4', '1:00:00', '1:02:05']);

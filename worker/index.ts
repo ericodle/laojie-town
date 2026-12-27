@@ -3,7 +3,8 @@ import { dict, int, text, uuid } from '../src/shared/clean.ts';
 import { beats, biteAfter, fillClaw, grab, HANDS, HOOKED_MS, LAG_MS, landFish, RIDDLE_MS, RIDDLES, solves, throwDice, chance, type Toy } from './games.ts';
 import { begin, BOARD_KINDS, canClose, isWaitingFor, playMove, PROMOTIONS, type Match, type Seated, type Side } from '../src/shared/boards.ts';
 import { HALL_TABLE, visitHall } from './hall.ts';
-import { SHOP_TABLES, visitShop } from './shop.ts';
+import { dropEngine, loadEngine } from './engine.ts';
+import { isAway, onTheRecord, SHOP_TABLES, visitShop, type Sitting } from './shop.ts';
 import { cleanGesture } from '../src/shared/gesture.ts';
 import { isHeld, isRide, parseSpot } from '../src/shared/interact.ts';
 import { cleanLook } from '../src/shared/look.ts';
@@ -225,7 +226,7 @@ export class Room extends DurableObject<Env> {
     this.#broadcast({ t: 'updated' });
   }
 
-  webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer): void {
+  webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer): void | Promise<void> {
     const me = ws.deserializeAttachment() as Kept | null;
     if (!me || ws.readyState !== WebSocket.OPEN) return;
     if (!this.#allow(me.id, 'any')) return ws.close(CLOSE.flood, 'Too many messages');
@@ -324,17 +325,38 @@ export class Room extends DurableObject<Env> {
       }
       case 'shop': {
         if (!this.#allow(me.id, msg.go === 'start' || msg.go === 'submit' ? 'game' : 'act')) return this.#send(ws, { t: 'note', text: 'The computer needs a moment. Try again.' });
-        const sitting = visitShop(this.ctx.storage.sql, me, msg);
-        if (!sitting) return;
-        this.#send(ws, { t: 'shop', ...sitting.reply });
-        if (sitting.first) this.#score(me, 'code');
-        if (sitting.news) this.#tell(me, 'code', '💾', sitting.news);
-        return;
+        if (msg.go === 'submit') return this.#handIn(ws, me, msg);
+        return this.#served(ws, me, visitShop(this.ctx.storage.sql, me, msg, Date.now(), null));
       }
       case 'dice': case 'riddle': case 'fish': case 'claw': case 'duel': case 'scores':
         // Finishing a turn is free: starting it already counted.
         if ((msg.t === 'fish' && msg.go === 'reel' && this.#casts.has(me.id)) || (msg.t === 'claw' && typeof msg.x === 'number' && this.#toys(me.id)) || this.#allow(me.id, 'game')) this.#game(ws, me, msg); else this.#send(ws, { t: 'note', text: 'One moment. Give the others a turn.' });
     }
+  }
+
+  #served(ws: WebSocket, me: Player, sitting: Sitting | null): void {
+    if (!sitting) return;
+    this.#send(ws, { t: 'shop', ...sitting.reply });
+    if (sitting.first) this.#score(me, 'code');
+    if (sitting.news) this.#tell(me, 'code', '💾', sitting.news);
+  }
+
+  /** Whose code is being marked, since that involves some waiting. */
+  #marking = new Set<string>();
+  async #handIn(ws: WebSocket, me: Player, msg: Record<string, unknown>): Promise<void> {
+    const { sql } = this.ctx.storage, now = Date.now();
+    if (this.#marking.has(me.id)) return;
+    if (isAway(sql, me.id)) return this.#send(ws, { t: 'note', text: 'Your code held up everyone here, so this shop won’t take more from you for a day.' });
+    this.#marking.add(me.id);
+    try {
+      const engine = await loadEngine();
+      this.#served(ws, me, await onTheRecord({ sql, sync: () => this.ctx.storage.sync() }, me.id, () => visitShop(sql, me, msg, now, engine)));
+    } catch (e) {
+      // The engine itself broke, so the next person gets a new one.
+      console.error('marking failed', e);
+      dropEngine();
+      this.#send(ws, { t: 'note', text: 'The computer crashed. Try again.' });
+    } finally { this.#marking.delete(me.id); }
   }
 
   #game(ws: WebSocket, me: Player, msg: Record<string, unknown>): void {

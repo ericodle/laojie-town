@@ -167,7 +167,7 @@ export const THEMES: readonly { id: string; name: string; description: string; m
       { id, name: this.name, description: this.description, street: null, place: oldStreet(tea, hall, shop) },
       { id: tea, name: 'Grandma’s Teahouse', description: 'Oolong, tatami, a sleepy cat, and a chess table.', street: id, place: teahouseInterior(id) },
       { id: hall, name: 'Red Lantern Martial Hall', description: 'Train, spar, and climb the ladder to the Old Master.', street: id, place: martialHall(id) },
-      { id: shop, name: 'Guanghua Computer Shop', description: 'Rows of computers, bins of cables, and a race to write C.', street: id, place: computerShop(id) },
+      { id: shop, name: 'Guanghua Computer Shop', description: 'Rows of computers, bins of cables, and a race to write JavaScript.', street: id, place: computerShop(id) },
     ]; } },
   { id: 'harbor', name: 'Fishing Harbor', description: 'Two piers, bright boats, and a temple for the sea goddess.',
     make(id, newId) { const inside = newId(); return [

@@ -307,7 +307,6 @@ textarea.code { font: 16px/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospa
 .question ul { display: grid; gap: 6px; }
 .question li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
 .question code { padding: 1px 5px; background: var(--shade); }
-.question code i { color: #7a3a8c; font-style: normal; }
 .question code.array { color: #8a3a08; background: #ffdcb0; font-weight: 700; }
 .question code.number { color: #14508a; background: #d3e6f7; font-weight: 700; }
 .example { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px 20px; line-height: 28px; }
