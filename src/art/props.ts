@@ -263,6 +263,17 @@ const DRAW: Record<PropKind, Draw> = {
   shelf: (p, _c, v) => { box(p, 1, 1, 30, 42, WOOD); for (let r = 0; r < 3; r++) { const y = 4 + r * 13; p.rect(3, y, 26, 11, 0x54393a); for (let i = 0; i < 8; i++) { const c = [RED, GOLD, 0x3f8f78, 0x4a63b3, 0xef8b43, CREAM][Math.floor(noise(i, r, 70 + v) * 6)]; if (v === 0) { const t = 1 + Math.floor(noise(i, r, 71) * 3); p.rect(4 + i * 3, y + t, 2, 11 - t, c); } else if (v === 1 && i < 4) { p.part((q) => q.rect(4 + i * 6, y + 4, 4, 7, tint(c, 0.1)), 0.3); p.rect(4 + i * 6, y + 3, 4, 1, CREAM); } else if (v === 2 && i < 5) p.part((q) => q.oval(5 + i * 5, y + 8, 1.6, 2.4, c), 0.3); } } },
   teatable: (p) => { box(p, 1, 9, 38, 5, 0x9a6a42); for (const x of [4, 33]) p.rect(x, 14, 3, 9, 0x6e4c35); p.rect(8, 7, 24, 3, 0x6e4c35); p.part((q) => { q.oval(18, 5, 4, 3, 0xb5654a); q.rect(22, 3, 2, 2, 0xb5654a); }); p.rect(17, 1, 2, 1, 0xb5654a); for (const x of [10, 26, 30]) p.rect(x, 6, 3, 2, 0xffffff); p.rect(26, 6, 3, 1, 0xd9a05a); },
   arcade: (p, c) => { box(p, 2, 1, 16, 36, c); p.rect(3, 2, 14, 5, GOLD); p.rect(5, 4, 10, 1, RED); p.rect(4, 9, 12, 10, INK); p.rect(5, 10, 10, 8, 0x3c8fb0); p.rect(7, 12, 2, 2, GOLD); p.rect(11, 14, 3, 2, 0xef94b3); p.rect(2, 20, 16, 4, tint(c, 0.3)); p.rect(5, 18, 1, 3, INK); p.set(5, 18, RED); p.set(10, 21, RED); p.set(12, 21, GOLD); p.set(14, 21, 0x7fb255); p.rect(6, 27, 8, 6, shade(c, 0.35)); },
+  computer: (p, c) => {
+    for (const x of [2, 35]) p.rect(x, 28, 3, 11, shade(WOOD, 0.3));
+    box(p, 29, 27, 6, 11, c); p.rect(30, 29, 4, 1, INK); p.set(33, 35, 0x7fb255);
+    box(p, 0, 24, 40, 5, WOOD);
+    p.part((q) => { q.rect(6, 2, 22, 18, c); q.rect(12, 20, 10, 3, shade(c, 0.15)); });
+    p.rect(8, 4, 18, 13, INK); p.rect(9, 5, 16, 11, 0x17403f);
+    for (const [x, y, w, ink] of [[10, 6, 6, 0x8fe3ff], [12, 8, 9, 0x9be08a], [12, 10, 5, GOLD], [14, 12, 8, 0x9be08a], [10, 14, 2, 0x8fe3ff]]) p.rect(x, y, w, 1, ink);
+    p.set(25, 18, 0x7fb255);
+    p.part((q) => q.rect(8, 23, 18, 3, tint(c, 0.25))); for (let x = 9; x < 25; x += 2) p.set(x, 24, shade(c, 0.35));
+    p.part((q) => q.rect(31, 18, 4, 5, RED)); p.rect(29, 23, 2, 2, CREAM);
+  },
   dummy: (p, c) => {
     p.part((q) => q.rect(9, 1, 6, 42, c));
     p.rect(10, 2, 1, 40, tint(c, 0.25));

@@ -51,9 +51,11 @@ export type GameEvents = {
   board: () => void;
   /** They stepped up to a wooden dummy in the martial hall. */
   hall: () => void;
+  /** They sat down at a computer. */
+  shop: () => void;
 };
 
-export type GameMsg = Extract<ServerMsg, { t: 'game' | 'claw' | 'grabbed' | 'riddle' | 'duel' | 'note' | 'scores' | 'matches' | 'match' | 'unmatch' | 'hall' | 'photo' }>;
+export type GameMsg = Extract<ServerMsg, { t: 'game' | 'claw' | 'grabbed' | 'riddle' | 'duel' | 'note' | 'scores' | 'matches' | 'match' | 'unmatch' | 'hall' | 'shop' | 'photo' }>;
 
 export type Self = { id: string; name: string; host: boolean; look: Look };
 
@@ -113,7 +115,7 @@ export class Game {
   chat(text: string): boolean { return this.#net.send({ t: 'chat', text }); }
   unchat(id: number): void { this.#net.send({ t: 'unchat', id }); }
   kick(id: string): void { this.#net.send({ t: 'kick', id }); }
-  play(m: Extract<ClientMsg, { t: 'claw' | 'duel' | 'scores' | 'board' | 'hall' | 'photo' }>): boolean { return this.#net.send(m); }
+  play(m: Extract<ClientMsg, { t: 'claw' | 'duel' | 'scores' | 'board' | 'hall' | 'shop' | 'photo' }>): boolean { return this.#net.send(m); }
 
   /** Uses whatever is closest: the action behind the E key and the on-screen button. */
   use(): void {
@@ -127,7 +129,12 @@ export class Game {
       return;
     }
     if (this.#line) return this.#reel();
-    if (me.act) return;
+    if (me.act) {
+      // Still settling in. If they closed the panel, let them straight back: a clock may be running.
+      const { game } = me.act.act;
+      if (game === 'shop') this.#on.shop(); else if (game === 'hall') this.#on.hall();
+      return;
+    }
     if (!this.#offer) return this.#cast();
     const { prop, spot, watch } = this.#offer;
     if (watch) return this.#on.board();
@@ -135,7 +142,7 @@ export class Game {
     this.#flush(0, 0);
     // Shown at once; the room replies only if someone else got there first.
     if (this.#net.send({ t: 'use', spot })) this.#used(me, spot);
-    if (game === 'claw') this.#on.claw(); else if (game === 'board') this.#on.board(); else if (game === 'hall') this.#on.hall(); else if (game) this.#net.send({ t: game });
+    if (game === 'claw') this.#on.claw(); else if (game === 'board') this.#on.board(); else if (game === 'hall') this.#on.hall(); else if (game === 'shop') this.#on.shop(); else if (game) this.#net.send({ t: game });
     // Turning to face it is implied by the spot; announcing it as a move would stand us up again.
     this.#sent.f = me.f;
     this.#look(true);

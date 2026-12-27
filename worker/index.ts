@@ -3,6 +3,7 @@ import { dict, int, text, uuid } from '../src/shared/clean.ts';
 import { beats, biteAfter, fillClaw, grab, HANDS, HOOKED_MS, LAG_MS, landFish, RIDDLE_MS, RIDDLES, solves, throwDice, chance, type Toy } from './games.ts';
 import { begin, BOARD_KINDS, canClose, isWaitingFor, playMove, PROMOTIONS, type Match, type Seated, type Side } from '../src/shared/boards.ts';
 import { HALL_TABLE, visitHall } from './hall.ts';
+import { SHOP_TABLES, visitShop } from './shop.ts';
 import { cleanGesture } from '../src/shared/gesture.ts';
 import { isHeld, isRide, parseSpot } from '../src/shared/interact.ts';
 import { cleanLook } from '../src/shared/look.ts';
@@ -168,6 +169,7 @@ export class Room extends DurableObject<Env> {
     // `data` holds the whole game; the other columns are only there to find it by.
     ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS matches (id INTEGER PRIMARY KEY AUTOINCREMENT, a TEXT, b TEXT, over INTEGER NOT NULL DEFAULT 0, /* when it ended */ data TEXT NOT NULL)');
     ctx.storage.sql.exec(HALL_TABLE);
+    for (const table of SHOP_TABLES) ctx.storage.sql.exec(table);
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair(PING, PONG));
   }
 
@@ -207,7 +209,7 @@ export class Room extends DurableObject<Env> {
   /** Closes the place to visitors, and forgets what was said there if it is gone for good. */
   shut(gone: boolean): void {
     for (const ws of this.ctx.getWebSockets()) if (gone || !(ws.deserializeAttachment() as Player | null)?.host) ws.close(CLOSE.shut, 'This place has closed');
-    if (gone) for (const table of ['chat', 'scores', 'duels', 'riddle', 'claws', 'matches', 'fighters']) this.ctx.storage.sql.exec(`DELETE FROM ${table}`);
+    if (gone) for (const table of ['chat', 'scores', 'duels', 'riddle', 'claws', 'matches', 'fighters', 'trials', 'desks']) this.ctx.storage.sql.exec(`DELETE FROM ${table}`);
   }
 
   /** The host has saved new scenery, from wherever they are. */
@@ -310,6 +312,15 @@ export class Room extends DurableObject<Env> {
         // A level can come from a loss as well.
         else if (visit.reply.gain) this.ctx.storage.sql.exec("UPDATE scores SET best = max(best, ?) WHERE who = ? AND game = 'spar'", visit.reply.me.level, me.id);
         if (visit.news) this.#tell(me, 'spar', '🥋', visit.news);
+        return;
+      }
+      case 'shop': {
+        if (!this.#allow(me.id, msg.go === 'start' || msg.go === 'submit' ? 'game' : 'act')) return this.#send(ws, { t: 'note', text: 'The computer needs a moment. Try again.' });
+        const sitting = visitShop(this.ctx.storage.sql, me, msg);
+        if (!sitting) return;
+        this.#send(ws, { t: 'shop', ...sitting.reply });
+        if (sitting.first) this.#score(me, 'code');
+        if (sitting.news) this.#tell(me, 'code', '💾', sitting.news);
         return;
       }
       case 'dice': case 'riddle': case 'fish': case 'claw': case 'duel': case 'scores':

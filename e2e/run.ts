@@ -728,6 +728,89 @@ try {
   await host.setViewportSize({ width: 1280, height: 800 });
   pupil.ws.close();
 
+  step('the computer shop: C against the clock, marked by the room');
+  const lab = sql(`select id from places where street = '${street}' and name like '%Computer Shop'`);
+  const pc = JSON.parse(sql(`select p from places, jsonb_array_elements(data->'props') p where id = '${lab}' and p->>'k' = 'computer' limit 1`)) as { x: number; y: number };
+  assert.equal(sql(`select p->>'to' from places, jsonb_array_elements(data->'portals') p where id = '${street}' and p->>'label' = 'Computer shop'`), lab, 'the street has a door to the shop');
+  sql(`update places set data = jsonb_set(data, '{spawn}', '{"x":${Math.floor((pc.x + 20) / 16)},"y":${Math.floor(pc.y / 16)}}') where id = '${lab}'`);
+  await host.getByRole('button', { name: 'Menu' }).click();
+  await host.getByRole('button', { name: 'Streets', exact: true }).click();
+  await host.locator('.list li.building', { hasText: 'Computer Shop' }).getByRole('button', { name: 'Go', exact: true }).click();
+  await host.locator('.where', { hasText: 'Computer Shop' }).waitFor();
+  await host.waitForTimeout(400);
+  await shot(host, '62-shop');
+  const coder = await ming.enter(lab);
+  const shops = () => coder.got.filter((x) => x.t === 'shop');
+  const atDesk = async (h: object) => { const n = shops().length; coder.send({ t: 'shop', ...h }); await until(`an answer to ${JSON.stringify(h)}`, () => shops().length > n); return shops().pop()!; };
+  const TILL = 'int total(int sales[], int n) { int s = 0; while (n--) s += *sales++; return s; }';
+  // What the room refuses: exercises that don't exist, code for another sitting, wrong code, endless code, and pasted code.
+  assert.equal((await atDesk({ go: 'start', trial: 'nothing' })).desk, null);
+  let sit = await atDesk({ go: 'start', trial: 'till' });
+  assert.equal(sit.desk.trial, 'till');
+  assert.equal((await atDesk({ go: 'submit', at: sit.desk.at - 1, code: TILL })).desk.trial, 'till', 'code from another sitting is ignored');
+  assert.equal((await atDesk({ go: 'submit', at: sit.desk.at, code: TILL.replace('s = 0', 's = 1') })).verdict.want, '465');
+  assert.match((await atDesk({ go: 'submit', at: sit.desk.at, code: TILL.replace('n--', '1') })).verdict.error, /outside the array/);
+  assert.match((await atDesk({ go: 'submit', at: sit.desk.at, code: TILL.replace('while', 'while (1); while') })).verdict.error, /taking too long/);
+  // The room has had enough of quick attempts, and needs a few seconds.
+  await host.waitForTimeout(4000);
+  await atDesk({ go: 'quit' });
+  sit = await atDesk({ go: 'start', trial: 'till' });
+  const rush = await atDesk({ go: 'submit', at: sit.desk.at, code: TILL });
+  assert.deepEqual([rush.done.pasted, rush.desk, rush.boards.till.top.length], [true, null, 0], 'pasted code doesn’t count');
+  await host.waitForTimeout(4000);
+  sit = await atDesk({ go: 'start', trial: 'till' });
+  await host.waitForTimeout(3000);
+  assert.equal((await atDesk({ go: 'start', trial: 'part' })).desk.at, sit.desk.at, 'the clock can’t be restarted by starting again');
+  const solved = await atDesk({ go: 'submit', at: sit.desk.at, code: TILL });
+  assert.ok(solved.done.ms >= 3000 && solved.done.rank === 1 && solved.boards.till.mine === solved.done.ms);
+  await host.getByRole('list', { name: 'Chat' }).getByText('solved “Count the till” in').waitFor();
+
+  // The same thing by hand, at the keyboard.
+  await use.filter({ hasText: '寫程式' }).click();
+  const cafe = host.getByRole('dialog', { name: 'Computer shop' }), editor = cafe.getByLabel('Your code');
+  await cafe.getByText('Best played on a computer').waitFor();
+  await cafe.locator('.trials li', { hasText: 'Count the till' }).locator('.times', { hasText: 'Ming' }).waitFor();
+  await host.waitForTimeout(300);
+  await shot(host, '63-exercises');
+  await cafe.getByRole('button', { name: 'Start Count the till' }).click();
+  await editor.waitFor();
+  assert.equal(await editor.evaluate((el) => document.activeElement === el), true, 'ready to type at once');
+  await editor.evaluate((el) => { const d = new DataTransfer(); d.setData('text', 'return 465;'); el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true })); });
+  await cafe.getByText('Pasting is only for').waitFor();
+  // Any faster and the room would take it for pasted code.
+  await host.keyboard.type('int sum = 0;\nfor (int i = 1; i < n; i++) {\nsum += sales[i];\n}\nreturn sum;', { delay: 45 });
+  assert.equal(await editor.inputValue(), 'int total(int sales[], int n)\n{\n    int sum = 0;\n    for (int i = 1; i < n; i++) {\n        sum += sales[i];\n    }\n    return sum;\n}\n', 'the editor keeps the code tidy');
+  await host.keyboard.press('Control+Enter');
+  await cafe.getByText('Not quite.').waitFor();
+  await cafe.getByText('345', { exact: true }).waitFor();
+  await shot(host, '64-not-quite');
+  // Closing the panel stops nothing and loses nothing.
+  await host.keyboard.press('Escape');
+  await cafe.waitFor({ state: 'detached' });
+  await use.filter({ hasText: '寫程式' }).click();
+  await editor.waitFor();
+  const draft = await editor.inputValue();
+  assert.ok(draft.includes('int i = 1'), 'the draft is kept');
+  await host.setViewportSize({ width: 390, height: 844 });
+  await host.waitForTimeout(200);
+  await shot(host, '65-code-phone');
+  assert.equal(await host.evaluate(() => document.querySelector('.sheet')!.scrollWidth <= document.querySelector('.sheet')!.clientWidth), true, 'nothing spills off a phone');
+  await host.setViewportSize({ width: 1280, height: 800 });
+  await editor.evaluate((el) => { const t = el as HTMLTextAreaElement, i = t.value.indexOf('i = 1') + 4; t.focus(); t.setSelectionRange(i, i + 1); });
+  await host.keyboard.type('0');
+  await cafe.getByRole('button', { name: 'Run and hand in' }).click();
+  await cafe.getByText(/Solved in 0:\d\d\.\d!/).waitFor();
+  assert.equal(await cafe.locator('.times li').count(), 2);
+  await shot(host, '66-solved');
+  await cafe.getByRole('button', { name: 'Back to the shop' }).click();
+  await cafe.getByRole('button', { name: 'Start Sort the cables' }).waitFor();
+  await cafe.getByRole('button', { name: 'Close Computer shop' }).click();
+  coder.ws.close();
+  await host.getByRole('button', { name: 'Menu' }).click();
+  await host.getByRole('button', { name: 'Streets', exact: true }).click();
+  await host.locator('.list li.building', { hasText: 'Martial Hall' }).getByRole('button', { name: 'Go', exact: true }).click();
+  await host.locator('.where', { hasText: 'Martial Hall' }).waitFor();
+
   // A ready-made building can be added to any street.
   await host.getByRole('button', { name: 'Menu' }).click();
   await host.getByRole('button', { name: 'Streets', exact: true }).click();

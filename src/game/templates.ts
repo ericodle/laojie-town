@@ -18,7 +18,7 @@ function pen(p: Place) {
   };
 }
 
-export function oldStreet(teahouse: string, hall: string): Place {
+export function oldStreet(teahouse: string, hall: string, shop: string): Place {
   const p = emptyPlace(64, 44, tileIndex('grass'));
   const { fill, put } = pen(p);
   // Shop floor line, the brick street, and a market plaza running down to the river.
@@ -38,7 +38,7 @@ export function oldStreet(teahouse: string, hall: string): Place {
 
   const shops: [number, number, string, string][] = [
     [2, 0, '阿嬤豆花', '#2f7d5b'], [7, 1, '永和豆漿', '#a93345'], [12, 2, '三重書店', '#3c62b0'], [17, 3, '九份茶樓', '#2f7d5b'],
-    [36, 0, '柑仔店', '#3c62b0'], [41, 3, '芋圓之家', '#8a5a3b'], [46, 1, '武館', '#a93345'], [51, 2, '照相館', '#d94b41'],
+    [36, 0, '柑仔店', '#3c62b0'], [41, 3, '芋圓之家', '#8a5a3b'], [46, 1, '武館', '#a93345'], [51, 2, '光華電腦', '#3c62b0'],
   ];
   for (const [x, v, s, c] of shops) put('shophouse', x, 13, { v, s, c });
   put('temple', 24, 13, { s: '福德宮' });
@@ -48,7 +48,7 @@ export function oldStreet(teahouse: string, hall: string): Place {
   for (const x of [1, 5, 10, 15, 20, 34, 39, 44, 49, 55, 60]) put('tree', x, 5 + (x % 3), { v: x % 5 === 0 ? 1 : 0 });
   put('neon', 22.5, 14, { s: '茶', c: '#2f7d5b' }); put('neon', 34.5, 14, { s: '冰果室', c: '#3c62b0' });
   put('planter', 6.5, 14, { v: 1 }); put('planter', 11.5, 14); put('planter', 45.5, 14, { v: 2 }); put('planter', 50.5, 14, { v: 1 });
-  put('scooter', 13, 14.5, { c: '#d94b41' }); put('scooter', 52.5, 14.5); put('bicycle', 37.5, 14.5); put('mailbox', 56, 14.5);
+  put('scooter', 13, 14.5, { c: '#d94b41' }); put('scooter', 41.5, 14.5); put('bicycle', 37.5, 14.5); put('mailbox', 56, 14.5);
   for (const x of [4, 12, 20, 38, 46, 54]) put('lanterns', x, 18.5, { v: x === 12 || x === 46 ? 1 : 0 });
   for (const x of [9, 25, 38, 55]) put('lamp', x, 21);
 
@@ -70,7 +70,7 @@ export function oldStreet(teahouse: string, hall: string): Place {
   put('board', 35.5, 31.5, { s: '歡迎光臨' });
 
   p.spawn = { x: 31, y: 24 };
-  p.portals.push({ x: 18, y: 13, w: 3, h: 1, to: teahouse, label: 'Teahouse' }, { x: 47, y: 13, w: 3, h: 1, to: hall, label: 'Martial hall' });
+  p.portals.push({ x: 18, y: 13, w: 3, h: 1, to: teahouse, label: 'Teahouse' }, { x: 47, y: 13, w: 3, h: 1, to: hall, label: 'Martial hall' }, { x: 52, y: 13, w: 3, h: 1, to: shop, label: 'Computer shop' });
   return p;
 }
 
@@ -103,6 +103,20 @@ export function martialHall(street: string, back = 'Old Street'): Place {
   put('dummy', 5, 8.5); put('dummy', 5, 11.5, { flip: true }); put('dummy', 17.5, 8.5); put('dummy', 17.5, 11.5, { flip: true });
   put('drum', 18.5, 14); put('bench', 4, 14); put('bench', 7.5, 14); put('planter', 3, 6, { v: 2 }); put('planter', 20, 6, { v: 2 });
   put('lanterns', 4, 8); put('lanterns', 14, 8);
+  p.spawn = { x: 12, y: 12 };
+  p.light = 'dusk';
+  p.portals.push({ x: 11, y: 14, w: 2, h: 1, to: street, label: back });
+  return p;
+}
+
+export function computerShop(street: string, back = 'Old Street'): Place {
+  const p = emptyPlace(24, 18, tileIndex('void'));
+  const { fill, put } = pen(p);
+  fill('terrazzo', 3, 4, 18, 11);
+  fill('mosaic', 11, 13, 2, 2);
+  put('shelf', 3, 5, { v: 2 }); put('shelf', 5, 5); put('neon', 7.5, 5, { s: '光華商場', c: '#3c62b0' }); put('shelf', 9, 5, { v: 2 }); put('shelf', 11, 5, { v: 2 }); put('shelf', 13, 5); put('neon', 15.5, 5, { s: '電腦', c: '#d94b41' }); put('shelf', 17, 5, { v: 2 }); put('shelf', 19, 5);
+  for (const x of [4, 7.5, 14, 17.5]) { put('computer', x, 8); put('computer', x, 12, { c: x < 12 ? '#8f8a94' : '#d8cfb8' }); }
+  put('crates', 3, 14.5); put('crates', 5, 14.5); put('arcade', 17, 14.5); put('arcade', 18.5, 14.5, { c: '#d94b41' }); put('planter', 20, 14.5, { v: 2 });
   p.spawn = { x: 12, y: 12 };
   p.light = 'dusk';
   p.portals.push({ x: 11, y: 14, w: 2, h: 1, to: street, label: back });
@@ -149,10 +163,11 @@ type NewPlace = { id: string; name: string; description: string; street: string 
 /** Ready-made streets. Each returns the street first, then its buildings. */
 export const THEMES: readonly { id: string; name: string; description: string; make: (id: string, newId: () => string) => NewPlace[] }[] = [
   { id: 'old-street', name: 'Old Street', description: 'Brick shophouses, a night market, and a temple by the river.',
-    make(id, newId) { const tea = newId(), hall = newId(); return [
-      { id, name: this.name, description: this.description, street: null, place: oldStreet(tea, hall) },
+    make(id, newId) { const tea = newId(), hall = newId(), shop = newId(); return [
+      { id, name: this.name, description: this.description, street: null, place: oldStreet(tea, hall, shop) },
       { id: tea, name: 'Grandma’s Teahouse', description: 'Oolong, tatami, a sleepy cat, and a chess table.', street: id, place: teahouseInterior(id) },
       { id: hall, name: 'Red Lantern Martial Hall', description: 'Train, spar, and climb the ladder to the Old Master.', street: id, place: martialHall(id) },
+      { id: shop, name: 'Guanghua Computer Shop', description: 'Rows of computers, bins of cables, and a race to write C.', street: id, place: computerShop(id) },
     ]; } },
   { id: 'harbor', name: 'Fishing Harbor', description: 'Two piers, bright boats, and a temple for the sea goddess.',
     make(id, newId) { const inside = newId(); return [
@@ -168,4 +183,5 @@ export const BUILDINGS: readonly { id: string; name: string; description: string
   { id: 'empty', name: 'Empty room', description: 'Bare floorboards. Furnish it however you like.', make: () => emptyPlace(20, 16, tileIndex('plank')) },
   { id: 'teahouse', name: 'Teahouse', description: 'Tea, tatami, and a table for chess and xiangqi.', make: teahouseInterior },
   { id: 'hall', name: 'Martial hall', description: 'Wooden dummies to train on, and opponents to climb past.', make: martialHall },
+  { id: 'shop', name: 'Computer shop', description: 'Coding exercises against the clock, with a leaderboard for each.', make: computerShop },
 ];

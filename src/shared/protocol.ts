@@ -2,6 +2,7 @@ import type { BoardKind, Match, Move } from './boards.ts';
 import type { Blow, Bout, Fighter, Stat, Tech } from './fight.ts';
 import type { Gesture } from './gesture.ts';
 import type { Look } from './look.ts';
+import type { Verdict } from './trials.ts';
 
 export const MAX_CHAT = 280;
 export const HISTORY = 50;
@@ -39,6 +40,7 @@ export type ClientMsg =
   | { t: 'scores' }
   | ({ t: 'board' } & BoardMsg)
   | ({ t: 'hall' } & HallMsg)
+  | ({ t: 'shop' } & ShopMsg)
   | ({ t: 'photo' } & PhotoMsg);
 
 /** Photos are encrypted between browsers (see `src/lib/seal.ts`). The room sees public keys and sealed data, never a picture. */
@@ -64,6 +66,22 @@ export type HallState = {
   blow?: Blow; gain?: { xp: number; levels: number }; rivals?: Rival[];
 };
 
+/** The computer shop. `at` is when the exercise was started, which tells one sitting from the next. */
+export type ShopMsg =
+  | { go: 'look' | 'quit' }
+  | { go: 'start'; trial: string }
+  | { go: 'submit'; at: number; code: string };
+export type ShopState = {
+  /** The exercise they have under way, and how long it has been so far. */
+  desk: { trial: string; at: number; ms: number } | null;
+  /** For each exercise, the fastest times here and their own best. */
+  boards: Record<string, { top: { id: string; name: string; ms: number }[]; mine: number | null }>;
+  /** Why the code they just handed in wasn't accepted. */
+  verdict?: Exclude<Verdict, { ok: true }>;
+  /** They finished. Code that was pasted in doesn't count. */
+  done?: { trial: string; ms: number } & ({ pasted: true } | { pasted?: undefined; best: boolean; rank: number });
+};
+
 /** Board games. `n` is how many moves have been made, so a late or repeated message can't play twice. */
 export type BoardMsg =
   | { go: 'list' }
@@ -73,7 +91,7 @@ export type BoardMsg =
   | { go: 'cancel' | 'close'; id: number }
   | ({ go: 'move'; id: number; n: number } & Move);
 
-export const GAMES = ['dice', 'fish', 'riddle', 'claw', 'duel', 'xiangqi', 'chess', 'spar'] as const;
+export const GAMES = ['dice', 'fish', 'riddle', 'claw', 'duel', 'xiangqi', 'chess', 'spar', 'code'] as const;
 export type GameId = (typeof GAMES)[number];
 /** `best` is the length of the longest catch for fishing, and the level reached for the martial hall. */
 export type Score = { game: GameId; name: string; wins: number; best: number };
@@ -107,6 +125,7 @@ export type ServerMsg =
   | { t: 'match'; match: Match; by: string }
   | { t: 'unmatch'; id: number }
   | ({ t: 'hall' } & HallState)
+  | ({ t: 'shop' } & ShopState)
   | { t: 'photo'; go: 'keys'; keys: Record<string, string> }
   | { t: 'photo'; go: 'shared'; from: string; name: string; key: string; salt: string; iv: string; data: string; wrap: string }
   /** How many people it went to, or -1 for too many photos at once. */
