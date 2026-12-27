@@ -157,6 +157,8 @@ browser ── accounts, places, looks, gestures ──► Supabase (row-level s
 | `worker` | The Worker and the Room |
 | `supabase` | Schema and access rules |
 
+The builder's **Scenery → Buildings** has a dozen ready-made shops, from a soy milk shop to a computer shop. Each is a storefront you can rename and recolor. To let people inside, add a building and a portal at its door.
+
 To add scenery, add an entry to `src/shared/catalog.ts` and a drawing to `src/art/props.ts`. Its `use` field says what people can do with it. Ground tiles are stored by position, so only add new ones at the end of the list.
 
 ## Tests

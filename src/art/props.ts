@@ -68,7 +68,99 @@ const signPlate = (p: Px, x: number, y: number, w: number, h: number, c: number)
   p.rect(x + 1, y + h - 2, w - 2, 1, shade(c, 0.2));
 };
 
-const shophouse: Draw = (p, c, v) => {
+/** A board across the upper floor, to be drawn on. */
+const billboard = (p: Px, c: number) => { box(p, 18, 24, 44, 29, c); p.rect(19, 25, 42, 1, tint(c, 0.35)); };
+const glass = (p: Px, x: number, y: number, w: number, h: number, c = 0x5a7f92) => { box(p, x, y, w, h, c); p.line(x + 2, y + 6, x + 6, y + 2, 1, tint(c, 0.4)); };
+const bowl = (p: Px, x: number, y: number, r: number, c: number, full: number) => { p.part((q) => { q.oval(x, y, r, r * 0.8, c, (_a, b) => b >= 0); q.rect(x - 2, y + r * 0.8, 5, 2, c); }); p.part((q) => q.oval(x, y - 1, r - 1, r * 0.35, full), 0.4); };
+const steam = (p: Px, x: number, y: number) => { for (const [i, j] of [[0, 0], [1, -1], [1, -2], [0, -3], [0, -4], [1, -5]]) p.set(x + i, y + j, 0xffffff); };
+/** An open shop with a counter along the front, for places that sell to the street. */
+const counter = (p: Px, c: number, inside: number) => { p.rect(10, 78, 60, 36, inside); box(p, 10, 98, 60, 16, c); p.rect(10, 98, 60, 2, CREAM); for (let x = 22; x < 70; x += 12) p.rect(x, 101, 1, 12, shade(c, 0.25)); };
+
+/** Storefronts, from style 4 on: which upper floor each one borrows, and what it adds. */
+const FRONTS: readonly { on: 0 | 1 | 2 | 3; draw: (p: Px, c: number) => void }[] = [
+  { on: 2, draw(p, c) { // Computers: a wall of screens, and a counter of parts.
+    billboard(p, 0x232a45); box(p, 30, 28, 20, 14, 0xd8cfb8); p.rect(32, 30, 16, 10, 0x17403f); p.rect(37, 43, 6, 2, 0xb5aca4); p.rect(33, 46, 14, 3, 0xd8cfb8);
+    p.rect(34, 32, 5, 1, 0x8fe3ff); p.rect(35, 34, 9, 1, 0x9be08a); p.rect(35, 36, 6, 1, GOLD); p.rect(34, 38, 3, 1, 0x9be08a);
+    for (const [x, k] of [[23, 0x8fe3ff], [55, 0xef94b3]]) for (let y = 29; y < 49; y += 4) { p.rect(x, y, 3, 2, k); }
+    glass(p, 11, 80, 38, 33, 0x26344f);
+    for (let r = 0; r < 2; r++) for (let i = 0; i < 3; i++) { const x = 14 + i * 12, y = 83 + r * 13; box(p, x, y, 9, 7, r ? 0x8f8a94 : 0xd8cfb8); p.rect(x + 1, y + 1, 7, 5, [0x3c8fb0, 0x2f7d5b, 0x5d3f8f, 0x8fe3ff, 0xd9a33c, 0x3f8f78][r * 3 + i]); p.rect(x + 2, y + 2, 3, 1, 0xffffff); p.rect(x - 1, y + 9, 11, 1, 0xc7c2bd); }
+    p.rect(13, 109, 34, 3, 0x7fb255); for (let x = 14; x < 46; x += 3) p.set(x, 110, GOLD);
+    glass(p, 52, 80, 17, 33, 0x7fb0c4); p.rect(60, 81, 1, 32, CREAM); p.rect(58, 96, 1, 5, c); p.rect(62, 96, 1, 5, c);
+  } },
+  { on: 0, draw(p, c) { // Soy milk: a steaming pot, crullers, and bamboo steamers.
+    billboard(p, CREAM); p.part((q) => { q.rect(27, 33, 12, 15, 0xffffff); q.rect(25, 31, 16, 3, 0xffffff); }); p.rect(28, 38, 10, 5, c); steam(p, 32, 29);
+    for (const x of [46, 51]) p.part((q) => q.line(x, 47, x + 5, 30, 3, 0xd9973c)); p.line(48, 44, 52, 31, 1, 0xf0c06a);
+    counter(p, c, 0x5a3b34);
+    p.part((q) => { q.rect(13, 88, 17, 10, 0xc7c2bd); q.rect(12, 86, 19, 2, 0xd6dbe6); }); p.oval(21, 87, 7, 1.4, 0xfffaf0); steam(p, 18, 83); steam(p, 24, 84);
+    for (const y of [94, 90, 86]) { p.part((q) => q.rect(34, y, 15, 4, 0xd3a566)); p.rect(35, y + 1, 13, 1, 0xb5814f); } steam(p, 41, 83);
+    for (let i = 0; i < 4; i++) p.part((q) => q.line(54 + i * 4, 97, 55 + i * 4, 87, 2, 0xd9973c), 0.4);
+    awning(p, 9, 76, 62, 6, c);
+  } },
+  { on: 1, draw(p, c) { // Martial hall: studded gates, a yin and yang, and spears on either side.
+    billboard(p, shade(c, 0.35)); p.part((q) => q.oval(40, 38, 11, 11, CREAM)); p.oval(40, 38, 10, 10, INK, (x) => x < 0); p.oval(40, 33, 4.6, 4.6, INK); p.oval(40, 43, 4.6, 4.6, CREAM); p.oval(40, 33, 1.4, 1.4, CREAM); p.oval(40, 43, 1.4, 1.4, INK);
+    for (const x of [25, 55]) { p.rect(x, 30, 1, 18, GOLD); p.part((q) => q.rect(x - 1, 27, 3, 4, 0xd6dbe6)); }
+    p.rect(10, 78, 60, 36, shade(c, 0.6));
+    for (const x of [21, 41]) { box(p, x, 80, 18, 34, c); for (let y = 84; y < 111; y += 6) for (let i = 3; i < 17; i += 4) p.rect(x + i, y, 2, 2, GOLD); }
+    p.part((q) => { q.oval(36, 97, 2.4, 2.4, 0xd6a53c); q.oval(43, 97, 2.4, 2.4, 0xd6a53c); });
+    for (const x of [14, 65]) { p.rect(x, 86, 2, 28, 0xb5814f); p.part((q) => q.rect(x - 1, 80, 4, 6, 0xd6dbe6)); p.rect(x - 1, 87, 4, 2, RED); }
+  } },
+  { on: 0, draw(p, c) { // Tofu pudding: a wooden tub, and bowls lined up.
+    billboard(p, 0xf7ead0); bowl(p, 40, 39, 14, c, 0xfffaf0); for (const [x, y] of [[34, 37], [39, 39], [44, 37], [48, 38]]) p.oval(x, y, 1.4, 1, 0xb5654a);
+    counter(p, 0xa8713f, 0x4f3a32);
+    p.part((q) => { q.rect(14, 84, 21, 14, 0xc48f55); }); for (let x = 17; x < 35; x += 4) p.rect(x, 85, 1, 12, 0x9a6a42); p.rect(14, 88, 21, 1, IRON); p.rect(14, 94, 21, 1, IRON); p.oval(24, 84, 9, 2, 0xfffaf0); steam(p, 22, 81);
+    for (const [x, k] of [[43, 0xb5654a], [53, 0xf0c06a], [63, 0x7fb255]]) bowl(p, x, 92, 5, 0xffffff, k);
+    awning(p, 9, 76, 62, 6, c);
+  } },
+  { on: 1, draw(p, c) { // Taro balls: a bowl of purple, orange, and green.
+    billboard(p, 0xf3e6f5); bowl(p, 40, 39, 14, 0xffffff, 0x8a5a3b); [[31, 36], [36, 34], [41, 35], [46, 34], [50, 36], [38, 38], [44, 38]].forEach(([x, y], i) => p.part((q) => q.oval(x, y, 2.2, 1.8, [0xa98bc9, 0xf0a63c, 0x8fbf6a][i % 3]), 0.35));
+    counter(p, c, 0x43334f);
+    for (const [x, k] of [[13, 0xa98bc9], [27, 0xf0a63c], [41, 0x8fbf6a], [55, 0xb5654a]]) { box(p, x, 90, 12, 8, 0xd6dbe6); for (let i = 0; i < 4; i++) p.part((q) => q.oval(x + 2 + i * 2.7, 89 + (i % 2), 1.8, 1.8, k), 0.35); }
+    awning(p, 9, 76, 62, 6, c);
+  } },
+  { on: 2, draw(p, c) { // Shaved ice: a mountain of it, and fruit in the window.
+    billboard(p, 0xbfe6ee); bowl(p, 40, 44, 11, 0x58b7c9, 0xffffff); p.part((q) => { q.oval(40, 40, 9, 6, 0xffffff); q.oval(40, 34, 6, 5, 0xffffff); }); p.part((q) => { q.oval(40, 31, 5, 3, 0xf6a623); q.rect(35, 32, 3, 6, 0xf6a623); q.rect(43, 32, 2, 4, 0xf6a623); }, 0.35); p.oval(40, 28, 1.6, 1.6, RED);
+    counter(p, c, 0x7fc4c9);
+    p.part((q) => { q.rect(14, 82, 3, 16, IRON); q.rect(14, 80, 16, 3, c); q.rect(23, 82, 2, 5, IRON); q.oval(19, 78.5, 4, 2, RED); }); p.part((q) => q.oval(24, 95, 6, 5, 0xffffff));
+    [[38, 0xf6a623], [45, 0xe0473d], [52, 0x7fb255], [59, 0xf6c945], [65, 0xe0473d]].forEach(([x, k]) => p.part((q) => q.oval(x, 94, 3.2, 3.4, k), 0.45)); p.rect(35, 86, 33, 1, 0xffffff); for (let x = 37; x < 67; x += 6) p.part((q) => q.rect(x, 80, 3, 6, [0xef94b3, 0xf6c945, 0x8fbf6a][x % 3]), 0.35);
+  } },
+  { on: 0, draw(p, c) { // Books, floor to ceiling, with a bargain table outside.
+    billboard(p, 0x2f3f66); p.part((q) => { q.line(40, 47, 26, 43, 3, CREAM); q.line(40, 47, 54, 43, 3, CREAM); q.rect(26, 31, 14, 13, CREAM); q.rect(41, 31, 14, 13, CREAM); }); p.rect(40, 32, 1, 15, 0x8a5f42); for (let y = 34; y < 43; y += 3) { p.rect(28, y, 10, 1, 0x9a8f84); p.rect(43, y, 10, 1, 0x9a8f84); }
+    p.rect(10, 78, 60, 36, WOOD);
+    for (let r = 0; r < 3; r++) { p.rect(11, 79 + r * 9, 42, 8, 0x3f2c2b); for (let i = 0; i < 14; i++) { const t = 1 + Math.floor(noise(i, r, 90) * 3); p.rect(12 + i * 3, 79 + r * 9 + t, 2, 8 - t, [RED, GOLD, 0x3f8f78, 0x4a63b3, 0xef8b43, CREAM][Math.floor(noise(i, r, 91) * 6)]); } }
+    glass(p, 55, 80, 14, 34, 0x9cc3cb); p.rect(57, 97, 1, 5, c);
+    box(p, 12, 107, 38, 3, 0xb5814f); p.rect(14, 110, 2, 4, DARK); p.rect(46, 110, 2, 4, DARK); for (let i = 0; i < 6; i++) p.part((q) => q.rect(14 + i * 6, 104, 5, 3, [c, RED, GOLD, 0x3f8f78, CREAM, 0xef94b3][i]), 0.4);
+  } },
+  { on: 3, draw(p, c) { // Grocery: jars of candy, and toys hanging from the beam.
+    p.rect(10, 78, 60, 36, 0x4a332c);
+    for (let i = 0; i < 9; i++) { const x = 13 + i * 6.6; p.rect(x, 78, 1, 3, CREAM); p.part((q) => (i % 3 === 0 ? q.oval(x, 83, 2.2, 2.2, RED) : i % 3 === 1 ? q.rect(x - 1, 81, 4, 5, GOLD) : q.oval(x, 84, 1.6, 2.6, 0x58b7c9)), 0.4); }
+    [0xe0473d, 0xf6c945, 0x7fb255, 0xef94b3, 0xf0a63c].forEach((k, i) => { const x = 12 + i * 11; p.part((q) => { q.rect(x, 91, 9, 9, 0xcfe6ea); q.rect(x + 1, 89, 7, 2, RED); }); p.rect(x + 1, 94, 7, 5, k); for (let n = 0; n < 4; n++) p.set(x + 2 + n * 2, 95 + (n % 2) * 2, tint(k, 0.5)); });
+    box(p, 10, 100, 60, 14, c); for (const x of [13, 33, 53]) { p.rect(x, 103, 14, 9, shade(c, 0.35)); for (let i = 0; i < 4; i++) p.part((q) => q.oval(x + 2 + i * 3.3, 104, 1.6, 1.8, [0xf08a3c, 0x7fb255, 0xd9a05a][(x / 20) | 0]), 0.35); }
+  } },
+  { on: 2, draw(p, c) { // Photo studio: portraits in the window, and a big camera above.
+    billboard(p, CREAM); p.part((q) => { q.rect(26, 32, 28, 16, INK); q.rect(35, 28, 10, 5, INK); }); p.rect(26, 35, 28, 2, c); p.part((q) => q.oval(40, 40, 7, 7, 0xb5aca4)); p.oval(40, 40, 5, 5, 0x26344f); p.oval(38, 38, 1.5, 1.5, 0x9cc3cb); p.rect(48, 33, 4, 2, GLOW);
+    box(p, 11, 80, 38, 33, 0xe8d3b0); [[14, 83, 14, 15, 0x9cc3cb], [31, 83, 14, 11, 0xf4c6a5], [14, 101, 10, 9, 0xc9d9a8], [28, 98, 17, 12, 0xd9b3d1]].forEach(([x, y, w, h, k]) => { box(p, x, y, w, h, GOLD); p.rect(x + 1, y + 1, w - 2, h - 2, k); const m = x + (w >> 1); p.oval(m, y + h * 0.4, 2, 2, 0xf0c9a5); p.rect(m - 2, y + h * 0.4 - 2, 5, 1, INK); p.rect(m - 3, y + h * 0.65, 7, h * 0.35 - 1, c); });
+    glass(p, 52, 80, 17, 33, 0x3a2a33); p.part((q) => { q.rect(53, 81, 5, 31, c); q.rect(63, 81, 5, 31, c); });
+  } },
+  { on: 1, draw(p, c) { // Seafood: tanks of live fish, and the catch on ice.
+    billboard(p, 0x2f6f94); p.part((q) => { q.oval(38, 38, 12, 7, 0xef8b43); q.line(49, 38, 56, 32, 3, 0xef8b43); q.line(49, 38, 56, 44, 3, 0xef8b43); }); p.oval(31, 36, 1.6, 1.6, 0xffffff); p.set(31, 36, INK); for (const x of [37, 41, 45]) p.line(x, 34, x, 42, 1, 0xd9703c); p.rect(20, 49, 40, 1, 0x9cd3e0);
+    p.rect(10, 78, 60, 36, 0x3a4a55);
+    for (const x of [12, 41]) { glass(p, x, 84, 27, 15, 0x58b7c9); for (const [i, j, k] of [[6, 5, 0xef8b43], [16, 9, 0xd6dbe6], [20, 4, GOLD]]) { p.rect(x + i, 84 + j, 4, 2, k); p.set(x + i + 4, 83 + j, k); p.set(x + i + 4, 86 + j, k); } p.rect(x, 84, 27, 1, 0xd6dbe6); }
+    box(p, 10, 102, 60, 6, 0xeaf6fa); for (let i = 0; i < 6; i++) { const x = 13 + i * 9.5, k = i % 3 === 1 ? 0xe0473d : 0x8fa3b5; p.part((q) => { q.oval(x + 2, 102, 3, 1.6, k); q.rect(x + 5, 101, 2, 3, k); }, 0.45); } box(p, 10, 108, 60, 6, c);
+    for (const x of [22, 40, 58]) lantern(p, x, 76, 2);
+  } },
+  { on: 2, draw(p, c) { // Tackle: rods leaning in a row, nets, and floats.
+    billboard(p, 0xe7dcc0); p.line(28, 49, 50, 27, 1, 0x8a5f42); p.line(50, 27, 53, 40, 1, IRON); p.part((q) => { q.line(53, 40, 53, 45, 2, IRON); q.line(53, 46, 48, 47, 2, IRON); q.line(47, 46, 47, 43, 2, IRON); }, 0); p.part((q) => q.oval(32, 34, 4, 4, RED)); p.rect(29, 34, 7, 3, 0xffffff);
+    p.rect(10, 78, 60, 36, 0x3f5260);
+    for (let i = 0; i < 6; i++) { const x = 14 + i * 5; p.line(x, 113, x + 3, 79, 1, [0xb5814f, 0x2b2233, RED, 0xb5814f, 0x3f8f78, 0x2b2233][i]); p.rect(x, 104, 2, 4, IRON); }
+    p.rect(12, 101, 34, 2, WOOD);
+    for (let y = 80; y < 98; y++) for (let x = 48; x < 69; x++) if ((x + y) % 5 === 0 || (x - y + 100) % 5 === 0) p.set(x, y, 0xd6c79a);
+    for (const [x, y, k] of [[50, 98, RED], [57, 96, GOLD], [64, 98, 0xef8b43]]) { p.part((q) => q.oval(x, y, 2.6, 2.6, k), 0.45); p.rect(x - 2, y, 5, 1, 0xffffff); }
+    box(p, 48, 104, 20, 10, c); p.rect(50, 106, 16, 2, tint(c, 0.4)); p.part((q) => q.rect(55, 101, 6, 3, CREAM), 0.4);
+  } },
+];
+
+const shophouse: Draw = (p, c, style) => {
+  const front = FRONTS[style - 4], v = front ? front.on : style;
   const wall = [0xb85c45, 0x7c5640, 0xdfe5d8, 0x5e4238][v];
   // Upper floor
   if (v === 0) {
@@ -111,9 +203,10 @@ const shophouse: Draw = (p, c, v) => {
     for (const x of [12, 26, 42, 56]) { box(p, x, 84, 12, 30, c); p.rect(x + 2, 86, 8, 12, 0xffdf9a); p.rect(x + 5, 86, 1, 12, c); p.rect(x + 2, 91, 8, 1, c); p.rect(x + 2, 102, 8, 9, shade(c, 0.2)); }
     p.set(37, 100, GOLD); p.set(42, 100, GOLD);
   }
-  if (v === 1) { for (let i = 0; i < 4; i++) p.part((q) => q.rect(20 + i * 10, 78, 9, 14, i % 2 ? tint(c, 0.12) : c), 0.4); }
+  if (front) front.draw(p, c);
+  else if (v === 1) { for (let i = 0; i < 4; i++) p.part((q) => q.rect(20 + i * 10, 78, 9, 14, i % 2 ? tint(c, 0.12) : c), 0.4); }
   for (const x of [1, 70]) { if (v === 0) { p.part((q) => q.rect(x, 74, 9, 48, 0xb85c45)); bricks(p, x, 74, 9, 44); p.rect(x, 116, 9, 6, STONE); } else { box(p, x, 74, 9, 48, v === 2 ? 0xcfd6ca : wall); p.rect(x, 116, 9, 6, STONE); } }
-  if (v !== 2) { lantern(p, 18, 77, 4); lantern(p, 62, 77, 4); }
+  if (v !== 2 && !front) { lantern(p, 18, 77, 4); lantern(p, 62, 77, 4); }
   p.part((q) => q.rect(0, 57, 80, 18, shade(wall, 0.15)));
   signPlate(p, 10, 58, 60, 16, v === 2 ? c : shade(c, 0.25));
 };

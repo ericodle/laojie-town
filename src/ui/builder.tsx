@@ -4,7 +4,7 @@ import { Px } from '../art/px.ts';
 import { darkness, Scene, type View } from '../game/scene.ts';
 import { propSprite, toCanvas } from '../game/sprites.ts';
 import { savePlace, type PlaceDoc, type PlaceInfo } from '../lib/api.ts';
-import { CELL, PROP_KINDS, propDef, TILE, TILES, type PropKind } from '../shared/catalog.ts';
+import { CELL, PROP_KINDS, propDef, SHOPS, TILE, TILES, type Model, type PropKind } from '../shared/catalog.ts';
 import { buildMask, clonePlace, LIGHTS, MAX_PORTALS, MAX_PROPS, packPlace, readPlace, resizePlace, SIZE, type Place, type Portal, type Prop } from '../shared/place.ts';
 import { Problem, Sprite, Swatches, Tabs, titled, Toggle, useTask } from './bits.tsx';
 
@@ -370,6 +370,12 @@ export function Builder({ doc, places, onSaved, onClose }: { doc: PlaceDoc; plac
     mark();
     swap(resizePlace(p, w, h));
   };
+  const choose = (k: PropKind, m: Model | null) => {
+    const d = propDef(k);
+    // A ready-made shop's name belongs to that shop, so it doesn't follow you to the next thing.
+    const sign = m?.s ?? (SHOPS.some((o) => o.s === next.s) ? '老街' : next.s);
+    setNext({ ...next, k, v: m?.v ?? 0, c: m?.c ?? d.tint ?? '#ffffff', s: d.sign ? sign.slice(0, d.sign.max) : sign });
+  };
   const kinds = useMemo(() => PROP_KINDS.filter((k) => propDef(k).group === group), [group]);
   const dirty = isDirty();
 
@@ -404,7 +410,7 @@ export function Builder({ doc, places, onSaved, onClose }: { doc: PlaceDoc; plac
           {tool === 'walls' && <div class="row">{([[1, 'Blocked'], [2, 'Always open'], [0, 'Automatic']] as const).map(([v, n]) => <button key={v} aria-pressed={wall === v} onClick={() => setWall(v)}>{n}</button>)}</div>}
           {tool === 'scenery' && <>
             <label>Category<select value={group} onChange={(e) => setGroup(e.currentTarget.value)}>{PROP_GROUPS.map((n) => <option key={n}>{n}</option>)}</select></label>
-            <div class="options props">{kinds.map((k) => { const d = propDef(k); return <button key={k} aria-pressed={next.k === k} onClick={() => setNext({ ...next, k, v: 0, c: d.tint ?? '#ffffff', s: d.sign ? next.s.slice(0, d.sign.max) : next.s })}><Sprite of={propSprite(k, d.tint ?? '#ffffff', 0, false)} /><small>{d.name}</small></button>; })}</div>
+            <div class="options props">{kinds.flatMap((k) => { const d = propDef(k); return [null, ...(d.models ?? [])].map((m) => <button key={`${k}${m?.v ?? ''}`} aria-pressed={next.k === k && (m ? next.v === m.v : !d.models?.some((o) => o.v === next.v))} onClick={() => choose(k, m)}><Sprite of={propSprite(k, m?.c ?? d.tint ?? '#ffffff', m?.v ?? 0, false)} /><small>{m?.name ?? d.name}</small></button>); })}</div>
             <PropForm prop={next} onChange={(d) => setNext({ ...next, ...d })} />
             <p class="hint">{place.current.props.length} of {MAX_PROPS} pieces used</p>
           </>}

@@ -37,8 +37,8 @@ export function oldStreet(teahouse: string, hall: string, shop: string): Place {
   fill('slab', 29, 41, 6, 3);
 
   const shops: [number, number, string, string][] = [
-    [2, 0, '阿嬤豆花', '#2f7d5b'], [7, 1, '永和豆漿', '#a93345'], [12, 2, '三重書店', '#3c62b0'], [17, 3, '九份茶樓', '#2f7d5b'],
-    [36, 0, '柑仔店', '#3c62b0'], [41, 3, '芋圓之家', '#8a5a3b'], [46, 1, '武館', '#a93345'], [51, 2, '光華電腦', '#3c62b0'],
+    [2, 7, '阿嬤豆花', '#2f7d5b'], [7, 5, '永和豆漿', '#d94b41'], [12, 10, '三重書店', '#3c62b0'], [17, 3, '九份茶樓', '#2f7d5b'],
+    [36, 11, '柑仔店', '#8a5a3b'], [41, 8, '芋圓之家', '#8d5fae'], [46, 6, '武館', '#a93345'], [51, 4, '光華電腦', '#3c62b0'],
   ];
   for (const [x, v, s, c] of shops) put('shophouse', x, 13, { v, s, c });
   put('temple', 24, 13, { s: '福德宮' });
@@ -137,9 +137,9 @@ export function harbor(shed: string): Place {
   fill('boardwalk', 42, 24, 4, 9);
   fill('meadow', 0, 6, 10, 5);
 
-  put('shophouse', 4, 13, { v: 2, s: '漁具行', c: '#3c62b0' }); put('shophouse', 9, 13, { v: 1, s: '海產店', c: '#d94b41' });
+  put('shophouse', 4, 13, { v: 14, s: '漁具行', c: '#3c62b0' }); put('shophouse', 9, 13, { v: 13, s: '海產店', c: '#d94b41' });
   put('store', 15, 13, { s: '海港超商' }); put('shophouse', 22, 13, { v: 3, s: '漁夫茶館', c: '#2f7d5b' });
-  put('temple', 30, 13, { s: '天后宮' }); put('shophouse', 41, 13, { v: 0, s: '港邊冰店', c: '#3f8f78' }); put('shophouse', 47, 13, { v: 2, s: '修船廠', c: '#8a5a3b' });
+  put('temple', 30, 13, { s: '天后宮' }); put('shophouse', 41, 13, { v: 9, s: '港邊冰店', c: '#3f8f78' }); put('shophouse', 47, 13, { v: 2, s: '修船廠', c: '#8a5a3b' });
   put('lion', 30, 14); put('lion', 37.5, 14, { flip: true }); put('burner', 33.5, 14.5);
   for (const x of [2, 13, 28, 40, 53]) put('tree', x, 7 + (x % 3), { v: 3 });
   for (const x of [6, 20, 34, 48]) put('lamp', x, 18.5);

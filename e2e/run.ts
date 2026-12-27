@@ -267,7 +267,11 @@ try {
     await host.getByRole('button', { name: 'Menu' }).click();
     await host.getByRole('button', { name: 'Edit this place' }).click();
     await host.getByRole('tab', { name: 'Scenery' }).click();
-    await host.getByRole('button', { name: 'Shophouse' }).click();
+    await host.getByRole('button', { name: 'Soy milk shop' }).click();
+    assert.equal(await host.getByLabel('Sign').inputValue(), '永和豆漿', 'a ready-made shop comes with its sign');
+    await shot(host, '08-shops');
+    await host.getByRole('button', { name: 'Shophouse', exact: true }).click();
+    assert.equal(await host.getByLabel('Sign').inputValue(), '老街');
     await host.getByLabel('Sign').fill('米粉湯');
     const map = (await host.locator('.builder > canvas').boundingBox())!;
     const propsBefore = Number(sql(`select jsonb_array_length(data->'props') from places where id='${street}'`));

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { dragHandle, handles, renderCharacter } from '../src/art/character.ts';
 import { renderProp } from '../src/art/props.ts';
 import { computerShop, harbor, martialHall, oldStreet, teahouseInterior } from '../src/game/templates.ts';
-import { PROP_KINDS, propDef, TILE, tileIndex } from '../src/shared/catalog.ts';
+import { PROP_KINDS, propDef, SHOPS, TILE, tileIndex } from '../src/shared/catalog.ts';
 import { text } from '../src/shared/clean.ts';
 import { BUILTIN_GESTURES, cleanGesture, cleanPose, duration, FACINGS, MAX_FRAMES, mirrorPose, POSE_KEYS, POSE_LIMITS, REST, samplePose } from '../src/shared/gesture.ts';
 import { cleanLook, DEFAULT_LOOK, randomLook } from '../src/shared/look.ts';
@@ -58,6 +58,17 @@ function reachable(p: Place): Set<number> {
   }
   return seen;
 }
+
+describe('ready-made shops', () => {
+  it('each have a storefront of their own, and a sign that fits', () => {
+    const { variants, sign } = propDef('shophouse');
+    // Drawn in one color, so that only the storefronts can tell them apart.
+    const seen = variants!.map((_, v) => renderProp('shophouse', '#2f7d5b', v, false).data.join());
+    expect(new Set(seen).size).toBe(variants!.length);
+    for (const m of SHOPS) { expect(variants![m.v]).toBe(m.name); expect(text(m.s, sign!.max)).toBe(m.s); }
+    for (let v = 3; v < variants!.length; v++) expect(SHOPS.some((m) => m.v === v)).toBe(true);
+  });
+});
 
 describe('places', () => {
   it.each([['old street', oldStreet(B, A, A)], ['harbor', harbor(B)], ['teahouse', teahouseInterior(A)], ['martial hall', martialHall(A)], ['computer shop', computerShop(A)]])('%s survives storage and connects its arrival point to every portal', (_n, p) => {

@@ -47,6 +47,8 @@ export type Use =
   /** One act per variant; the first covers any that are missing. */
   | { kind: 'act'; acts: readonly Act[] };
 
+export type Model = { name: string; v: number; s: string; c: string };
+
 export type PropDef = {
   name: string;
   group: 'Buildings' | 'Food & shops' | 'Street' | 'Nature' | 'Festival' | 'Animals' | 'Indoor';
@@ -57,6 +59,8 @@ export type PropDef = {
   layer?: 'flat' | 'above';
   variants?: readonly string[];
   tint?: string;
+  /** Finished versions to choose from in the builder, with their sign and color already set. */
+  models?: readonly Model[];
   sign?: SignSpec;
   /** Lights that switch on after dark: [x, y, radius, color]. */
   glow?: readonly (readonly [number, number, number, string])[];
@@ -67,8 +71,24 @@ export type PropDef = {
 const WARM = '#ffb45e';
 const RED = '#ff6a45';
 
+/** `v` is the shophouse style, which draws the storefront. */
+export const SHOPS: readonly Model[] = [
+  { name: 'Computer shop', v: 4, s: '光華電腦', c: '#3c62b0' },
+  { name: 'Soy milk shop', v: 5, s: '永和豆漿', c: '#d94b41' },
+  { name: 'Teahouse', v: 3, s: '九份茶樓', c: '#2f7d5b' },
+  { name: 'Martial hall', v: 6, s: '武館', c: '#a93345' },
+  { name: 'Tofu pudding shop', v: 7, s: '阿嬤豆花', c: '#2f7d5b' },
+  { name: 'Taro ball shop', v: 8, s: '芋圓之家', c: '#8d5fae' },
+  { name: 'Shaved ice shop', v: 9, s: '冰果室', c: '#3f8f78' },
+  { name: 'Bookstore', v: 10, s: '三重書店', c: '#3c62b0' },
+  { name: 'Old-time grocery', v: 11, s: '柑仔店', c: '#8a5a3b' },
+  { name: 'Photo studio', v: 12, s: '照相館', c: '#d94b41' },
+  { name: 'Seafood restaurant', v: 13, s: '海產店', c: '#d94b41' },
+  { name: 'Fishing tackle shop', v: 14, s: '漁具行', c: '#3c62b0' },
+];
+
 export const PROPS = {
-  shophouse: { name: 'Shophouse', group: 'Buildings', w: 80, h: 122, solid: [[0, 10, 5]], variants: ['Red brick', 'Timber', '1970s tile', 'Teahouse'], tint: '#2f7d5b', sign: { x: 12, y: 60, w: 56, h: 13, ink: '#ffe9b0', max: 8 }, glow: [[40, 92, 34, WARM]] },
+  shophouse: { name: 'Shophouse', group: 'Buildings', w: 80, h: 122, solid: [[0, 10, 5]], variants: ['Red brick', 'Timber', '1970s tile', 'Teahouse', 'Computer shop', 'Soy milk shop', 'Martial hall', 'Tofu pudding shop', 'Taro ball shop', 'Shaved ice shop', 'Bookstore', 'Old-time grocery', 'Photo studio', 'Seafood restaurant', 'Fishing tackle shop'], tint: '#2f7d5b', models: SHOPS, sign: { x: 12, y: 60, w: 56, h: 13, ink: '#ffe9b0', max: 8 }, glow: [[40, 92, 34, WARM]] },
   temple: { name: 'Temple', group: 'Buildings', w: 144, h: 120, solid: [[1, 16, 5]], tint: '#d9583b', sign: { x: 54, y: 52, w: 36, h: 11, ink: '#ffd76a', max: 6 }, glow: [[36, 78, 30, RED], [108, 78, 30, RED], [72, 90, 40, WARM]], use: { kind: 'act', acts: [{ label: '拜拜', anim: 'pray', turn: 'toward', emote: '🙏' }] } },
   store: { name: 'Corner store', group: 'Buildings', w: 96, h: 76, solid: [[0, 12, 5]], tint: '#3f8f78', sign: { x: 16, y: 16, w: 64, h: 12, ink: '#ffffff', max: 10 }, glow: [[48, 52, 44, '#d9f3ff']], use: { kind: 'act', acts: [{ label: '買杯飲料', anim: 'sip', turn: 'camera', item: 'bubble-tea', emote: '🧋' }] } },
   gate: { name: 'Street gate', group: 'Buildings', w: 112, h: 88, solid: [[1, 2, 2], [11, 2, 2]], tint: '#c8483b', sign: { x: 34, y: 27, w: 44, h: 13, ink: '#ffd76a', max: 10 }, glow: [[18, 56, 22, RED], [94, 56, 22, RED]] },
