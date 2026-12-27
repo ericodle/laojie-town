@@ -1194,6 +1194,24 @@ try {
   await guest.evaluate(() => navigator.serviceWorker.ready);
   await guest.reload();
   await guest.getByRole('button', { name: /^Enter / }).waitFor();
+  // Reloading from the menu comes back to the same street, and only that once.
+  await guest.getByRole('button', { name: /^Enter / }).click();
+  await guest.locator('.where', { hasText: 'Old Street' }).waitFor();
+  await Promise.all([guest.waitForEvent('load'), (async () => { await guest.getByRole('button', { name: 'Menu' }).click(); await guest.getByRole('button', { name: 'Reload' }).click(); })()]);
+  await guest.locator('.where', { hasText: 'Old Street' }).waitFor();
+  await guest.reload();
+  await guest.getByRole('button', { name: /^Enter / }).waitFor();
+  // A newer version is offered, but never forced on anyone.
+  assert.equal(await guest.locator('.update').count(), 0);
+  await phone.route(`${BASE}/`, async (r) => { const res = await r.fetch(); await r.fulfill({ response: res, body: (await res.text()).replace(/\/assets\/index-[\w-]+\.js/, '/assets/index-newer.js') }); });
+  await guest.evaluate(() => { const now = Date.now; Date.now = () => now() + 120000; document.dispatchEvent(new Event('visibilitychange')); });
+  await guest.getByText('The town has been updated.').waitFor();
+  await shot(guest, '90-update');
+  await phone.unroute(`${BASE}/`);
+  await Promise.all([guest.waitForEvent('load'), guest.locator('.update').getByRole('button', { name: 'Reload' }).click()]);
+  await guest.getByRole('button', { name: /^Enter / }).waitFor();
+  assert.equal(await guest.locator('.update').count(), 0);
+
   const real = errors.length;
   await phone.setOffline(true);
   await guest.reload();

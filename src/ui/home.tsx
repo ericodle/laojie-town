@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'preact/hooks';
 import { poseSprite } from '../game/sprites.ts';
 import * as api from '../lib/api.ts';
 import type { PlaceDoc, PlaceInfo, Profile } from '../lib/api.ts';
+import { reload } from '../lib/reload.ts';
 import { remembered } from '../lib/store.ts';
 import { BUILTIN_GESTURES } from '../shared/gesture.ts';
 import { Backdrop } from './backdrop.tsx';
@@ -97,6 +98,7 @@ export function Home({ profile, onProfile, onEnter }: { profile: Profile; onProf
         <nav class="links">
           <button onClick={() => setPanel('wardrobe')}>Your character</button>
           <button onClick={() => setPanel('help')}>How to play</button>
+          <button onClick={() => reload(null)}>Reload</button>
           <button onClick={() => void api.signOut()}>Sign out</button>
         </nav>
       </div>

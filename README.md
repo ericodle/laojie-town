@@ -161,6 +161,10 @@ The builder's **Scenery → Buildings** has a dozen ready-made shops, from a soy
 
 To add scenery, add an entry to `src/shared/catalog.ts` and a drawing to `src/art/props.ts`. Its `use` field says what people can do with it. Ground tiles are stored by position, so only add new ones at the end of the list.
 
+### Updates
+
+People can load the latest version from **☰ → Reload**, which brings them back to the street they were on. An open town also notices within about 15 minutes, or on coming back to the app, that you have deployed a new version, and offers to reload.
+
 ## Tests
 
 ```sh

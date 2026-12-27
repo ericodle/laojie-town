@@ -4,6 +4,7 @@ import type { Status } from '../game/net.ts';
 import { poseSprite } from '../game/sprites.ts';
 import * as api from '../lib/api.ts';
 import type { PlaceDoc, PlaceInfo, Profile, SavedGesture } from '../lib/api.ts';
+import { reload } from '../lib/reload.ts';
 import { remember, remembered } from '../lib/store.ts';
 import { isWaitingFor, type Match } from '../shared/boards.ts';
 import { BUILTIN_GESTURES, REST } from '../shared/gesture.ts';
@@ -257,6 +258,7 @@ export function World({ profile, start: door, onProfile, onHome }: { profile: Pr
           <button onClick={() => setPanel('studio')}>Gesture studio</button>
           {profile.host && here && <button onClick={() => { close(); void api.loadPlace(here.id).then((d) => d && setEditing(d), (e) => say(api.problem(e))); }}>Edit this place</button>}
           {profile.host && <button onClick={() => setPanel('residents')}>Residents and invitations</button>}
+          <button onClick={() => reload(here?.id ?? null)}>Reload</button>
           <button onClick={() => void api.signOut()}>Sign out</button>
         </div>
         <Help />

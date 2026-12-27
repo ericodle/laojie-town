@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'preact/hooks';
 import * as api from '../lib/api.ts';
 import type { Profile } from '../lib/api.ts';
+import { reload, returning, useNewVersion } from '../lib/reload.ts';
+import { remembered } from '../lib/store.ts';
 import { Auth, NewPassword } from './auth.tsx';
 import { Backdrop } from './backdrop.tsx';
 import { Home } from './home.tsx';
@@ -9,13 +11,25 @@ import { World } from './world.tsx';
 
 type Stage = { at: 'boot' } | { at: 'setup' } | { at: 'offline'; why: string } | { at: 'auth' } | { at: 'reset'; id: string } | { at: 'in'; profile: Profile };
 
+/** Says when there is something new to load. It can wait, since they may be in the middle of something. */
+function NewVersion({ onReload }: { onReload: () => void }) {
+  const found = useNewVersion();
+  const [later, setLater] = useState(false);
+  if (!found || later) return null;
+  return <div class="update" role="status"><b>The town has been updated.</b><button class="primary" onClick={onReload}>Reload</button><button class="quiet" onClick={() => setLater(true)}>Later</button></div>;
+}
+
 export function App() {
+  /** The place they went into, or null while on the home screen. */
+  const [visiting, setVisiting] = useState<string | null>(null);
+  return <><Town visiting={visiting} setVisiting={setVisiting} /><NewVersion onReload={() => reload(visiting && remembered('laojie:place'))} /></>;
+}
+
+function Town({ visiting, setVisiting }: { visiting: string | null; setVisiting: (place: string | null) => void }) {
   const [stage, setStage] = useState<Stage>({ at: 'boot' });
   const [user, setUser] = useState<string | null | undefined>(undefined);
   const [recovering, setRecovering] = useState(false);
   const [tries, setTries] = useState(0);
-  /** The place they went into, or null while on the home screen. */
-  const [visiting, setVisiting] = useState<string | null>(null);
 
   useEffect(() => {
     api.connect((event, session) => {
@@ -31,7 +45,7 @@ export function App() {
     if (user === null) { setStage({ at: 'auth' }); return; }
     if (recovering) { setStage({ at: 'reset', id: user }); return; }
     let live = true;
-    api.myProfile(user).then((profile) => { if (live) setStage({ at: 'in', profile }); }, (e: unknown) => { if (live) setStage({ at: 'offline', why: api.problem(e) }); });
+    api.myProfile(user).then((profile) => { if (!live) return; setVisiting(returning()); setStage({ at: 'in', profile }); }, (e: unknown) => { if (live) setStage({ at: 'offline', why: api.problem(e) }); });
     return () => { live = false; };
   }, [user, recovering, tries]);
 

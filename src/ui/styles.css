@@ -313,3 +313,7 @@ textarea.code { font: 16px/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospa
 .times .me { background: var(--gold); }
 @media (hover: none) { .bench .keys { display: none; } }
 .picks .ticks { margin-left: 22px; }
+
+/* A newer version is out. It sits over everything, but small enough to play around. */
+.update { position: fixed; z-index: 35; top: calc(66px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100% - 24px); display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 10px; padding: 8px 12px; background: var(--gold); box-shadow: 0 0 0 3px var(--ink); }
+@media (max-width: 480px) { .update b { flex: 1 0 100%; text-align: center; } }
