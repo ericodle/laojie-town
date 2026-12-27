@@ -79,6 +79,8 @@ A town can have up to five streets, opened from **☰ → Streets → New street
 
 **Private streets** are only for people you choose. Pick **Make private** on any street but your home street, then open **☰ → Residents and invitations** and tick the streets each person can visit. You can do this for someone who hasn't joined yet, and it applies when they do. To everyone else, a private street and its buildings don't exist: they aren't listed, nobody can see who is there, and a door leading in just says the place isn't open. Untick someone and they are shown out at once.
 
+**Keeping someone to certain streets** works the other way around. In **Residents and invitations**, turn on **Only the streets I choose** for a person, then tick their streets. Every other street, your home street included, disappears for them, and so will any street you build later until you tick it. You can set this on an invitation too, before they join. To keep a street just for them as well, make it private.
+
 ### Games
 
 Every street comes with things to do. Rules and scores live under **☰ → Games and scores**.

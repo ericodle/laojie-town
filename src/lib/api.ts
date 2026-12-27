@@ -12,7 +12,7 @@ let config: Config;
 let auth: InstanceType<typeof AuthClient>;
 let db: PostgrestClient;
 
-export type Profile = { id: string; name: string; look: Look; fresh: boolean; host: boolean; banned: boolean };
+export type Profile = { id: string; name: string; look: Look; fresh: boolean; host: boolean; banned: boolean; /** Kept to the streets the host has chosen for them. */ limited: boolean };
 export type PlaceInfo = { id: string; name: string; description: string; published: boolean; home: boolean; /** Only for people the host has chosen. Streets only; buildings follow theirs. */ private: boolean; /** The street a building stands on, or null for a street. */ street: string | null };
 export type PlaceDoc = PlaceInfo & { place: Place };
 export type SavedGesture = { id: string; mine: boolean; shared: boolean; gesture: Gesture };
@@ -80,8 +80,8 @@ export async function signOut(): Promise<void> {
   await auth.signOut({ scope: 'local' });
 }
 
-type ProfileRow = { id: string; name: string; look: unknown; is_host: boolean; is_banned: boolean };
-const toProfile = (r: ProfileRow): Profile => ({ id: r.id, name: r.name, look: cleanLook(r.look), fresh: Object.keys(dict(r.look)).length === 0, host: r.is_host, banned: r.is_banned });
+type ProfileRow = { id: string; name: string; look: unknown; is_host: boolean; is_banned: boolean; is_limited: boolean };
+const toProfile = (r: ProfileRow): Profile => ({ id: r.id, name: r.name, look: cleanLook(r.look), fresh: Object.keys(dict(r.look)).length === 0, host: r.is_host, banned: r.is_banned, limited: r.is_limited });
 
 export async function myProfile(id: string): Promise<Profile> {
   return toProfile(ok(await db.from('profiles').select('*').eq('id', id).single()) as ProfileRow);
@@ -104,12 +104,12 @@ export async function ban(person: string, banned: boolean): Promise<void> {
   if (!res.ok) throw new Error('Banned, but they may stay connected until they reload. Try again in a minute.');
 }
 
-export type Invite = { email: string; expires: Date };
+export type Invite = { email: string; expires: Date; limited: boolean };
 
 /** Invitations nobody has used yet. */
 export async function openInvites(): Promise<Invite[]> {
-  const rows = ok(await db.from('invites').select('email,expires_at').is('accepted_at', null).order('created_at', { ascending: false })) as { email: string; expires_at: string }[];
-  return rows.map((r) => ({ email: r.email, expires: new Date(r.expires_at) }));
+  const rows = ok(await db.from('invites').select('email,expires_at,is_limited').is('accepted_at', null).order('created_at', { ascending: false })) as { email: string; expires_at: string; is_limited: boolean }[];
+  return rows.map((r) => ({ email: r.email, expires: new Date(r.expires_at), limited: r.is_limited }));
 }
 
 /** Creates or replaces an invitation and returns its code, which can't be looked up again. */
@@ -155,11 +155,11 @@ export async function setPrivate(street: string, on: boolean): Promise<void> {
   if (on) await closeRooms([street]);
 }
 
-/** Someone who may be let into private streets: a resident by id, or an open invitation by email. */
+/** Someone whose streets the host can choose: a resident by id, or an open invitation by email. */
 export type Guest = { person: string } | { email: string };
 export const guestKey = (g: Guest): string => ('person' in g ? g.person : g.email);
 
-/** Which private streets each resident and each open invitation has been given, by id or email. */
+/** Which streets each resident and each open invitation has been given, by id or email. */
 export async function streetGuests(): Promise<Map<string, Set<string>>> {
   const [a, b] = await Promise.all([db.from('street_guests').select('street,person'), db.from('street_invites').select('street,email')]);
   const all = new Map<string, Set<string>>();
@@ -170,12 +170,19 @@ export async function streetGuests(): Promise<Map<string, Set<string>>> {
   return all;
 }
 
-/** Lets someone into a private street, or takes that back and shows them out. */
+/** Puts someone on a street's guest list, or takes them off it and shows them out. */
 export async function allow(guest: Guest, street: string, on: boolean): Promise<void> {
   const table = 'person' in guest ? 'street_guests' : 'street_invites';
   if (on) { ok(await db.from(table).upsert({ street, ...guest }, { ignoreDuplicates: true }).select('street')); return; }
   ok(await db.from(table).delete().match({ street, ...guest }).select('street'));
-  if ('person' in guest) await closeRooms([street]);
+  if ('person' in guest) await closeRooms([PERSON + guest.person]);
+}
+
+/** Keeps someone to the streets chosen for them, or lets them into every open street again. */
+export async function limit(guest: Guest, on: boolean): Promise<void> {
+  const { error } = await db.rpc('limit_streets', { person: null, email: null, ...guest, limited: on });
+  if (error) throw new Error(error.message);
+  if (on && 'person' in guest) await closeRooms([PERSON + guest.person]);
 }
 
 export async function makeHome(place: string): Promise<void> {
@@ -190,11 +197,13 @@ export async function deletePlace(id: string): Promise<void> {
   await closeRooms(gone);
 }
 
+/** Marks an entry below as a person to show out of wherever they may no longer be, rather than a place. */
+const PERSON = 'person:';
 const UNSWEPT = 'laojie.unswept';
 const unswept = (): string[] => { try { return (JSON.parse(remembered(UNSWEPT) ?? '[]') as unknown[]).filter((x) => typeof x === 'string'); } catch { return []; } };
 
 /**
- * Shows people out of places that no longer exist, or are no longer open to them. Places are
+ * Shows people out of places that no longer exist, or are no longer open to them. Entries are
  * remembered until that has worked, since a deleted one can't be picked from a list again.
  */
 export async function closeRooms(ids: string[] = []): Promise<void> {
@@ -203,9 +212,9 @@ export async function closeRooms(ids: string[] = []): Promise<void> {
   const keep = () => remember(UNSWEPT, JSON.stringify([...left]));
   keep();
   const headers = { authorization: `Bearer ${await token()}`, 'content-type': 'application/json' };
-  await Promise.all([...left].map(async (place) => {
-    const res = await fetch('/api/evict', { method: 'POST', headers, body: JSON.stringify({ place }) }).catch(() => null);
-    if (res?.ok) left.delete(place);
+  await Promise.all([...left].map(async (id) => {
+    const res = await fetch('/api/evict', { method: 'POST', headers, body: JSON.stringify(id.startsWith(PERSON) ? { person: id.slice(PERSON.length) } : { place: id }) }).catch(() => null);
+    if (res?.ok) left.delete(id);
   }));
   keep();
   if (left.size) throw new Error('That was saved, but people may still be inside. Open Streets again in a minute to finish.');

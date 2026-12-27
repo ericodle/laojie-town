@@ -68,7 +68,7 @@ export function Home({ profile, onProfile, onEnter }: { profile: Profile; onProf
         <Problem text={task.error} />
         {!places && (task.error ? <button onClick={() => task.run(loadPlaces)}>Try again</button> : <p class="hint">Lighting the lanterns…</p>)}
         {places && !first && <>
-          <p>{host ? 'Your town is empty. Start with a ready-made old street and teahouse; you can change every tile afterward.' : 'The street isn’t open yet. The host is still setting up, so check back soon.'}</p>
+          <p>{host ? 'Your town is empty. Start with a ready-made old street and teahouse; you can change every tile afterward.' : 'No street is open to you yet. Check back soon, or ask the host.'}</p>
           {host ? <button class="primary big" disabled={task.busy} onClick={() => task.run(async () => { onEnter(await buildStreet(undefined, undefined, true)); })}>Build the starter town</button>
             : <button disabled={task.busy} onClick={() => task.run(loadPlaces)}>Check again</button>}
         </>}

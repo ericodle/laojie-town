@@ -105,14 +105,16 @@ function Invitation({ email, code, onDone }: { email: string; code: string; onDo
   );
 }
 
-/** Which private streets someone may visit. Shown only once there are any. */
-function StreetPicks({ guest, name, streets, chosen, busy, onPick }: { guest: api.Guest; name: string; streets: PlaceInfo[]; chosen: Map<string, Set<string>>; busy: boolean; onPick: (g: api.Guest, street: string, on: boolean) => void }) {
-  if (!streets.length) return null;
-  const mine = chosen.get(api.guestKey(guest));
+/** Which streets someone may visit: every open one and any private ones they're given, or only those the host ticks. */
+function StreetPicks({ guest, name, limited, streets, chosen, busy, onLimit, onPick }: { guest: api.Guest; name: string; limited: boolean; streets: PlaceInfo[]; chosen: Map<string, Set<string>>; busy: boolean; onLimit: (g: api.Guest, on: boolean) => void; onPick: (g: api.Guest, street: string, on: boolean) => void }) {
+  const mine = chosen.get(api.guestKey(guest)), list = limited ? streets : streets.filter((s) => s.private);
   return (
     <fieldset class="picks" disabled={busy}>
-      <legend>Private streets {name} can visit</legend>
-      {streets.map((s) => <Toggle key={s.id} label={s.name} value={mine?.has(s.id) ?? false} onChange={(on) => onPick(guest, s.id, on)} />)}
+      <legend>Where {name} can go</legend>
+      <Toggle label="Only the streets I choose" value={limited} onChange={(on) => onLimit(guest, on)} />
+      {!limited && <p class="hint">Every open street{list.length ? ', and these private ones:' : '.'}</p>}
+      {limited && !list.some((s) => mine?.has(s.id)) && <p class="problem">Nowhere yet. Tick at least one street.</p>}
+      {list.length > 0 && <div class="ticks">{list.map((s) => <Toggle key={s.id} label={`${s.name}${s.private && limited ? ' (private)' : ''}`} value={mine?.has(s.id) ?? false} onChange={(on) => onPick(guest, s.id, on)} />)}</div>}
     </fieldset>
   );
 }
@@ -127,10 +129,11 @@ export function Residents({ me, onClose }: { me: string; onClose: () => void }) 
   const [chosen, setChosen] = useState<Map<string, Set<string>>>(new Map());
   const load = async () => {
     const [p, i, s, c] = await Promise.all([api.everyone(), api.openInvites(), api.listPlaces(), api.streetGuests()]);
-    setPeople(p); setOpen(i); setStreets(s.filter((o) => o.private)); setChosen(c);
+    setPeople(p); setOpen(i); setStreets(s.filter((o) => !o.street)); setChosen(c);
   };
   const pick = (guest: api.Guest, street: string, on: boolean) => void task.run(async () => { try { await api.allow(guest, street, on); } finally { await load(); } });
-  const picks = (guest: api.Guest, name: string) => <StreetPicks guest={guest} name={name} streets={streets} chosen={chosen} busy={task.busy} onPick={pick} />;
+  const limit = (guest: api.Guest, on: boolean) => void task.run(async () => { try { await api.limit(guest, on); } finally { await load(); } });
+  const picks = (guest: api.Guest, name: string, limited: boolean) => <StreetPicks guest={guest} name={name} limited={limited} onLimit={limit} streets={streets} chosen={chosen} busy={task.busy} onPick={pick} />;
   // Finishes showing people out, if that failed last time.
   useEffect(() => { void task.run(async () => { await load(); await api.closeRooms(); }); }, []);
   const invite = (to: string) => task.run(async () => { setFresh({ email: to, code: await api.invite(to) }); setEmail(''); await load(); });
@@ -143,8 +146,8 @@ export function Residents({ me, onClose }: { me: string; onClose: () => void }) 
       <p class="hint">You’ll get a message with a link to send them yourself.</p>
       <Problem text={task.error} />
       {fresh && <Invitation key={fresh.code} {...fresh} onDone={() => setFresh(null)} />}
-      {fresh && picks({ email: fresh.email }, fresh.email)}
-      {people && !streets.length && <p class="hint">Everyone can visit every open street. To choose who can visit one, make it private under Streets.</p>}
+      {fresh && picks({ email: fresh.email }, fresh.email, open.find((i) => i.email === fresh.email)?.limited ?? false)}
+      <p class="hint">People can visit every open street unless you turn on “Only the streets I choose” for them. To hide a street from everyone else, make it private under Streets.</p>
       <ul class="list">
         {open.filter((i) => i.email !== fresh?.email).map((i) => (
           <li key={i.email}>
@@ -153,14 +156,14 @@ export function Residents({ me, onClose }: { me: string; onClose: () => void }) 
               <button disabled={task.busy} onClick={() => void invite(i.email)}>New invitation</button>
               <button disabled={task.busy} onClick={() => task.run(async () => { await api.cancelInvite(i.email); await load(); })}>Cancel</button>
             </span>
-            {picks({ email: i.email }, i.email)}
+            {picks({ email: i.email }, i.email, i.limited)}
           </li>
         ))}
         {people?.map((p) => (
           <li key={p.id}>
             <div><b>{p.name}</b>{p.host && <span class="tag">Host</span>}{p.banned && <span class="tag">Banned</span>}</div>
             {p.id !== me && <span class="row"><button disabled={task.busy} onClick={() => { if (p.banned || confirm(`Ban ${p.name} from town?`)) void task.run(async () => { await api.ban(p.id, !p.banned); await load(); }); }}>{p.banned ? 'Unban' : 'Ban'}</button></span>}
-            {!p.host && !p.banned && picks({ person: p.id }, p.name)}
+            {!p.host && !p.banned && picks({ person: p.id }, p.name, p.limited)}
           </li>
         ))}
       </ul>

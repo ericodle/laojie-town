@@ -1013,6 +1013,45 @@ try {
   assert.equal(await sees(lena), 2);
   await host.getByRole('button', { name: 'Close Streets' }).click();
 
+  // Someone can be kept to chosen streets, which hides even the open ones, and the home street too.
+  const tian = await bot('Tian');
+  const town1 = async (who: typeof tian) => ((await (await who.rest('places?select=id&street=is.null')).json()) as { id: string }[]).map((p) => p.id).sort();
+  const everywhere = await town1(tian);
+  assert.ok(everywhere.includes(street) && everywhere.includes(pier) && everywhere.length > 2);
+  assert.ok((await tian.rest('rpc/limit_streets', { method: 'POST', body: JSON.stringify({ person: tian.id, email: null, limited: false }) })).status >= 400, 'only the host decides');
+  const [tianHome, lenaHome, ruiPier] = [await settled(tian, street), await settled(lena, street), await settled(await bot('Rui'), pier)];
+  await menu('Residents and invitations');
+  const only = personRow('Tian').getByLabel('Only the streets I choose');
+  const tianPick = personRow('Tian').getByLabel('Pier 39½');
+  await only.click();
+  await until('Tian to be shown out of the home street', () => tianHome.closed() === 4004);
+  assert.deepEqual([lenaHome.closed(), ruiPier.closed(), await town1(tian)], [0, 0, []], 'and nobody else');
+  await personRow('Tian').getByText('Nowhere yet.').waitFor();
+  await until('the list to settle', () => tianPick.isEnabled());
+  await tianPick.click();
+  await until('Tian to get the pier', async () => (await town1(tian)).join() === pier);
+  assert.deepEqual([await sees(tian), (await tian.enter(shed)).closed(), (await tian.enter(street)).closed()], [2, 0, 4004]);
+  await until('the list to settle', () => tianPick.isEnabled());
+  await personRow('Tian').scrollIntoViewIfNeeded();
+  await shot(host, '82-chosen-streets');
+  // The choice can be made before someone joins.
+  const soon = `soon-${run}@example.com`;
+  await host.getByLabel('Your friend’s email').fill(soon);
+  await host.getByRole('button', { name: 'Create invitation' }).click();
+  await until('their invitation', async () => (await host.locator('.invitation').innerText()).includes(soon));
+  await host.locator('.body > .picks').getByLabel('Only the streets I choose').click();
+  await host.locator('.body > .picks').getByLabel('Pier 39½').click();
+  await until('the choice to be kept', () => sql(`select count(*) from street_invites where email = '${soon}'`) === '1');
+  const soonIn = (await (await signUp(soon, await host.locator('.invitation .code').innerText(), 'Soon')).json()) as { user: { id: string } };
+  assert.equal(sql(`select p.is_limited, g.street from profiles p join street_guests g on g.person = p.id where p.id = '${soonIn.user.id}'`), `t|${pier}`);
+  // Letting Tian roam again leaves nothing behind that could count later.
+  await until('the list to settle', () => only.isEnabled());
+  await only.click();
+  await until('Tian to roam again', async () => (await town1(tian)).join() === everywhere.join());
+  assert.equal(sql(`select count(*) from street_guests where person = '${tian.id}'`), '0');
+  for (const c of [lenaHome, ruiPier]) c.ws.close();
+  await host.getByRole('button', { name: 'Close Residents' }).click();
+
   // A door left behind by a deleted building can still be taken out.
   sql(`delete from places where id = '${shed}'`);
   sql(`update places set data = jsonb_set(data, '{portals}', jsonb_build_array(jsonb_build_object('x', 0, 'y', 0, 'w', data->'w', 'h', data->'h', 'to', '${shed}', 'label', 'Nowhere'))) where id = '${pier}'`);

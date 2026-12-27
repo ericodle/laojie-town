@@ -50,7 +50,8 @@ const ask = (env: Env, token: string, path: string, init: RequestInit = {}): Pro
   fetch(`${env.SUPABASE_URL}/rest/v1/${path}`, { ...init, headers: { apikey: env.SUPABASE_PUBLISHABLE_KEY, authorization: `Bearer ${token}`, 'content-type': 'application/json' } });
 
 /**
- * Closes connections that should no longer be open: someone's, after a ban, or a
+ * Closes connections that should no longer be open: someone's, after a ban or once they
+ * have lost the right to be on some street, or a
  * whole place's, once it has been taken down, closed, or made private. Whoever may stay
  * in a place is told to load it again, since the host has just changed it.
  */
@@ -62,11 +63,17 @@ async function evict(request: Request, env: Env, ctx: ExecutionContext): Promise
   const host = await ask(env, token, 'rpc/is_host', { method: 'POST', body: '{}' });
   if (!host.ok || (await host.json()) !== true) return Response.json({ error: 'host only' }, { status: 403, headers: SECURE });
   // What happens comes from the database, never from the request.
-  const rows = async (path: string) => { const r = await ask(env, token, path); return r.ok ? ((await r.json()) as { id: string; is_banned?: boolean; is_published?: boolean; is_private?: boolean; person?: string }[]) : null; };
+  const rows = async (path: string) => { const r = await ask(env, token, path); return r.ok ? ((await r.json()) as { id: string; is_banned?: boolean; is_published?: boolean; is_private?: boolean; is_host?: boolean; is_limited?: boolean; person?: string; street?: string | null }[]) : null; };
   // A street comes with its buildings, which close when it does.
-  const [who, places] = await Promise.all([person ? rows(`profiles?id=eq.${person}&select=is_banned`) : [], rows(`places?select=id,is_published,is_private${place ? `&or=(id.eq.${place},street.eq.${place})` : ''}`)]);
-  if (!who || !places) return Response.json({ error: 'database unavailable' }, { status: 502, headers: SECURE });
+  const [who, places, lists] = await Promise.all([person ? rows(`profiles?id=eq.${person}&select=is_host,is_banned,is_limited`) : [], rows(`places?select=id,street,is_published,is_private${place ? `&or=(id.eq.${place},street.eq.${place})` : ''}`), person ? rows(`street_guests?person=eq.${person}&select=street`) : []]);
+  if (!who || !places || !lists) return Response.json({ error: 'database unavailable' }, { status: 502, headers: SECURE });
   if (person && who[0]?.is_banned) await Promise.all(places.map((p) => ctx.exports.Room.getByName(p.id).evict(person)));
+  else if (person && who[0] && !who[0].is_host) {
+    // The same rule as `may_visit` in the database: on the guest list, or anywhere open if they aren't limited.
+    const open = new Set(lists.map((g) => g.street));
+    if (!who[0].is_limited) for (const p of places) if (!p.street && !p.is_private) open.add(p.id);
+    await Promise.all(places.filter((p) => !open.has(p.street ?? p.id)).map((p) => ctx.exports.Room.getByName(p.id).evict(person, true)));
+  }
   const target = places.find((p) => p.id === place);
   if (place && !target) await ctx.exports.Room.getByName(place).shut(true);
   else if (place && !target?.is_published) await Promise.all(places.map((p) => ctx.exports.Room.getByName(p.id).shut(false)));
@@ -194,8 +201,9 @@ export class Room extends DurableObject<Env> {
     return { names: this.#players('').map((p) => p.name), turns: mine.filter((r) => isWaitingFor((JSON.parse(r.data) as Stored).match, who)).length };
   }
 
-  evict(id: string): void {
-    for (const ws of this.ctx.getWebSockets(id)) ws.close(CLOSE.kicked, 'The host asked you to leave');
+  /** Shows someone out. `denied` means they can't come back in. */
+  evict(id: string, denied = false): void {
+    for (const ws of this.ctx.getWebSockets(id)) if (denied) ws.close(CLOSE.denied, 'Not allowed in'); else ws.close(CLOSE.kicked, 'The host asked you to leave');
   }
 
   /** Shows out everyone but the host and the people listed. */

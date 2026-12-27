@@ -312,3 +312,4 @@ textarea.code { font: 16px/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospa
 .times b { font-variant-numeric: tabular-nums; }
 .times .me { background: var(--gold); }
 @media (hover: none) { .bench .keys { display: none; } }
+.picks .ticks { margin-left: 22px; }
