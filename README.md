@@ -7,6 +7,7 @@ A small pixel-art town to wander with friends and family, modeled on Taiwan's ol
 - **Gestures:** pose a figure by dragging its joints, string poses into an animation, and share it with the town.
 - **Things to do:** ride scooters and bicycles, sit at a table, sip tea, pet the cats, play the claw machine, play chess, train in the martial hall, race to write JavaScript in the computer shop, beat the drum, or sneak around on tiptoe.
 - **Chat:** speech bubbles and history per place, with delete, mute, kick, and ban.
+- **Voice chat:** up to five people can talk in the soy milk shop, or any building the host chooses.
 - **App:** installs from the browser on desktop, Android, and iPhone. Built for browsers from about 2021 on (Chrome 96, Safari 15, Firefox 95).
 
 There are no image files to download: all the art is drawn by code in `src/art`. The whole client is about 125 KB compressed.
@@ -102,7 +103,7 @@ In the computer shop, you pick one of six exercises, all about arrays, and write
 
 The code runs in [QuickJS](https://github.com/justjake/quickjs-emscripten), a complete JavaScript engine in a box of its own, so it can't touch the page or the room. It runs in the browser first and again in the room, which has the final say. Each test may use only a little time and memory, because the room shares its thread with everyone in it. If someone's code still holds up the room, that shop takes no more code from them for a day. To add an exercise, add an entry to `src/shared/trials.ts`.
 
-The Old Street comes with a teahouse, a martial hall, and a computer shop. To add any of them to a street you already have, open **☰ → Streets → Add building** and pick it from the list, save it, then edit the street and add a portal at its door. To put a chess table, a wooden dummy, or a computer desk in a place you already have, edit it and look under **Scenery**. Games belong to the place rather than the table, so moving the table loses nothing, but deleting the place does. The same goes for fighters and coding times.
+The Old Street comes with a teahouse, a martial hall, a computer shop, and a soy milk shop. To add any of them to a street you already have, open **☰ → Streets → Add building** and pick it from the list, save it, then edit the street and add a portal at its door. To put a chess table, a wooden dummy, or a computer desk in a place you already have, edit it and look under **Scenery**. Games belong to the place rather than the table, so moving the table loses nothing, but deleting the place does. The same goes for fighters and coding times.
 
 The server checks every move against the full rules, throws the dice, picks the catch, and keeps riddle answers and hidden hands to itself. Fishing, the claw machine, and the martial hall test timing, so a script could still time those perfectly. The computer shop keeps the time on the server, refuses pasted code, and doesn't count code that arrives faster than anyone can type, but it can't tell who is typing, or whether they had help.
 
@@ -116,6 +117,27 @@ The 📷 button shares a photo with everyone in the same place. Each person can 
 - **Not screenshot-proof.** There is no save option, but nothing on the web can stop a screenshot or a photo of the screen.
 - **You still trust whoever runs the town.** They supply the page and pass along everyone's public keys, so a dishonest host could change either one to look in. That's true of any encrypted web page.
 - **No moderation.** Nobody can review a photo after the fact. Muting someone hides their photos, and the host can ban them.
+
+### Voice chat
+
+Up to five people can talk to each other in a building with voice chat turned on. The soy milk shop comes with it on. Once two people are inside, everyone there is asked whether to start, and later arrivals are asked to join. A 🔊 marks whoever is talking. Changing buildings, being asked to leave, or closing the page hangs up.
+
+To use it on another building, edit the building and turn on **Voice chat** under **Place**. To add a soy milk shop to a street you already have, open **☰ → Streets → Add building**, save it, then edit the street and add a portal at its door.
+
+- **Off until you join.** The microphone starts only when you tap Start or Join and your browser agrees. A sign shows whenever it's on, even over open panels. After a minute alone in a call, it turns itself off.
+- **Encrypted between browsers.** Each caller's browser seals their sound with a key that only the other callers get (`src/lib/voice.ts`). The town's server passes it along without being able to hear it, and stores nothing.
+- **No addresses shared.** The sound goes through the town's server, so callers never learn each other's IP address.
+- **No hidden listeners.** Everyone in the call is listed, and a sound plays when someone joins. The server decides who is in, holds the limit of five, and stops sending sound to anyone who leaves or is shown out.
+- **Not recording-proof.** Anyone in a call can record it with another app.
+- **You still trust whoever runs the town**, for the same reason as with photos.
+- **Phones** usually cut the microphone when you lock the screen or switch apps. The town keeps the screen on during a call where the browser allows it.
+- **Weak connections** may make voices stutter or lag, since the sound shares one connection with the rest of the town. Headphones help if anyone hears an echo.
+
+**Staying free.** Voice needs no extra service, key, or payment card. It uses the same free daily allowance as the rest of the town, so it stops itself before it can use it all up:
+
+- All voice chats together get about 12 hours of ordinary talk a day, where one person speaks at a time. If five people never stop talking at once, it's about three hours. That is at most 43% of the free allowance.
+- The server counts every packet, and pays for them in advance out of that share. When it runs out, calls end with a message and new ones wait until 00:00 UTC. The rest of the town carries on.
+- To change it, set `voiceHours` in `town.config.ts`.
 
 ### Security notes
 
@@ -145,6 +167,7 @@ browser ── accounts, places, looks, gestures ──► Supabase (row-level s
 - The Worker passes the player's own token to Supabase's `enter_place`, which checks both who they are and whether they may enter. It holds no secret keys.
 - Players send a message only when they change direction, plus a small correction every 1.5 seconds while walking. Everyone else's browser fills in the motion, so rooms need no server tick and can sleep.
 - Photos are sealed for each recipient with keys only the browsers hold (`src/lib/seal.ts`: ECDH P-256, HKDF, AES-256-GCM).
+- Voice travels over the same WebSocket, in sealed packets of 80 ms (`src/lib/voice.ts`: ECDH P-256, HKDF, AES-256-GCM). Silence isn't sent. The room counts the packets, and pays for them out of the town's daily share (`worker/budget.ts`).
 - Each room keeps its last 200 chat messages. Everything else lives in Supabase.
 - Movement is trusted from each player's browser. That suits a friendly town; it wouldn't suit a competitive game.
 

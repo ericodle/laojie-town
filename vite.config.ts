@@ -47,7 +47,7 @@ const headers = (): Plugin => {
   X-Frame-Options: DENY
   Referrer-Policy: no-referrer
   Cross-Origin-Opener-Policy: same-origin
-  Permissions-Policy: camera=(), microphone=(), geolocation=()
+  Permissions-Policy: camera=(), microphone=(self), geolocation=()
 
 /assets/*
   Cache-Control: public, max-age=31536000, immutable

@@ -18,6 +18,7 @@ import { ClawMachine, GameBoard, Hands } from './games.tsx';
 import { PhotoButton, PhotoLayer, usePhotos } from './photos.tsx';
 import { Places, Residents } from './places.tsx';
 import { Shop } from './shop.tsx';
+import { useVoice, VoiceLayer } from './voice.tsx';
 import { Studio } from './studio.tsx';
 import { Wardrobe } from './wardrobe.tsx';
 
@@ -98,6 +99,8 @@ export function World({ profile, start: door, onProfile, onHome }: { profile: Pr
     say: (t) => setToast(t),
     sent: (n) => setLines((old) => [...old, { id: --events.current, from: profile.id, name: profile.name, text: `shared a photo with ${n} ${n === 1 ? 'person' : 'people'}`, at: Date.now() }].slice(-150)),
   });
+  const voice = useVoice({ place: here?.id ?? '', me: profile.id, muted, send: (m) => game.current?.play(m) ?? false, sound: (p) => game.current?.sound(p), say: (t) => setToast(t) });
+  useEffect(() => { if (game.current) game.current.talking = voice.talking; });
   const going = useRef(false);
 
   const say = useCallback((t: string) => setToast(t), []);
@@ -143,6 +146,7 @@ export function World({ profile, start: door, onProfile, onHome }: { profile: Pr
     const g = new Game(canvas.current, here.id, here.place, { id: profile.id, name: profile.name, host: profile.host, look: profile.look }, from, api.token, muted, {
       status: (s, reason) => {
         setStatus({ s, reason });
+        voice.line(s);
         // Games may have moved on while we were away.
         if (s === 'open') { game.current?.play({ t: 'board', go: 'list' }); void photos.connected(); }
         if (s === 'retrying') missed = true;
@@ -167,6 +171,7 @@ export function World({ profile, start: door, onProfile, onHome }: { profile: Pr
         else if (m.t === 'scores') setScores(m.rows);
         else if (m.t === 'claw') setToys(m.toys);
         else if (m.t === 'photo') void photos.take(m).catch(() => say('That photo didn’t go through. Try again.'));
+        else if (m.t === 'voice') voice.take(m);
         else if (m.t === 'hall') setHall((old) => ({ ...m, rivals: m.rivals ?? old?.rivals }));
         else if (m.t === 'shop') setShop(m);
         else if (m.t === 'matches') {
@@ -183,6 +188,7 @@ export function World({ profile, start: door, onProfile, onHome }: { profile: Pr
       updated: () => refresh(() => { if (!profile.host) say('The host just changed this place.'); }),
     });
     game.current = g;
+    g.onSound = voice.hear;
     return () => { g.dispose(); game.current = null; setOffer(null); setRiddle(null); setDuel(null); setMatches([]); setHall(null); setShop(null); photos.reset(); };
   }, [here?.id, profile.name, profile.look, profile.host, round]);
 
@@ -193,7 +199,7 @@ export function World({ profile, start: door, onProfile, onHome }: { profile: Pr
     remember('laojie:muted', JSON.stringify([...muted]));
     // The running Game shares this set, so it changes in place; closing the card re-renders the chat.
     setPicked(null);
-    say(muted.has(id) ? 'Muted. You won’t see their messages.' : 'Unmuted.');
+    say(muted.has(id) ? 'Muted. You won’t see their messages or hear them.' : 'Unmuted.');
   };
   const play = (g: (typeof BUILTIN_GESTURES)[number]) => { game.current?.gesture(g); if (matchMedia('(max-width: 700px)').matches) setTray(false); };
   const target = people.find((p) => p.id === picked);
@@ -233,6 +239,7 @@ export function World({ profile, start: door, onProfile, onHome }: { profile: Pr
         <Hands onPick={(hand) => { game.current?.play({ t: 'duel', to: duel.from, hand }); setDuel(null); }} />
         <button class="quiet" onClick={() => { game.current?.play({ t: 'duel', to: duel.from, hand: -1 }); setDuel(null); }}>Not now</button>
       </div>}
+      <VoiceLayer voice={voice} here={people.length} ready={status.s === 'open'} covered={Boolean(panel || editing || picked)} />
       <PhotoLayer photos={photos} others={people.length - 1} ready={status.s === 'open'} />
       {toast && <p class="toast" role="status">{toast}</p>}
 

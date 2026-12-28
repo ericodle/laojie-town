@@ -7,6 +7,7 @@
  */
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
+import { existsSync, readdirSync, rmSync } from 'node:fs';
 import { chromium, devices, type BrowserContext, type Page } from 'playwright';
 import { local, town } from '../town.config.ts';
 import { fromBase64, jpegSize, makeKeys, seal, unseal } from '../src/lib/seal.ts';
@@ -48,10 +49,13 @@ async function bot(name: string) {
     const got: Msg[] = [];
     const ws = new WebSocket(`ws://localhost:${PORT}/ws/${place}?x=500&y=300`, ['laojie', jwt]);
     let closed = 0;
-    ws.onmessage = (e) => got.push(JSON.parse(String(e.data)) as Msg);
+    ws.binaryType = 'arraybuffer';
+    /** Sealed sound, and who it says it is from. */
+    const sound: { from: string; packet: Buffer }[] = [];
+    ws.onmessage = (e) => { if (typeof e.data === 'string') got.push(JSON.parse(e.data) as Msg); else { const b = Buffer.from(e.data as ArrayBuffer); sound.push({ from: b.subarray(0, 36).toString(), packet: b.subarray(36) }); } };
     ws.onclose = (e) => { closed = e.code; };
     await until('socket to settle', () => closed > 0 || got.length > 0);
-    return { got, ws, closed: () => closed, send: (m: object) => ws.send(JSON.stringify(m)), wait: (what: string, f: (m: Msg) => boolean) => until(what, () => got.some(f)) };
+    return { got, sound, ws, closed: () => closed, send: (m: object) => ws.send(JSON.stringify(m)), wait: (what: string, f: (m: Msg) => boolean) => until(what, () => got.some(f)) };
   };
   return { id: user.id, token, rest, enter };
 }
@@ -61,7 +65,10 @@ if (sql('select count(*) from places') !== '0') {
   process.exit(1);
 }
 if (!process.env.SKIP_BUILD) execFileSync('npx', ['vite', 'build', '--mode', 'e2e'], { stdio: 'inherit' });
-const browser = await chromium.launch(process.env.CHROME_CHANNEL ? { channel: process.env.CHROME_CHANNEL } : {});
+// The pretend microphone beeps once a second.
+const browser = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'], ...(process.env.CHROME_CHANNEL && { channel: process.env.CHROME_CHANNEL }) });
+// What an interrupted run left on the meter would count against this one.
+if (existsSync('.cloudflare/state')) for (const f of readdirSync('.cloudflare/state', { recursive: true, encoding: 'utf8' }).filter((f) => /Meter$/.test(f))) rmSync(`.cloudflare/state/${f}`, { recursive: true });
 // After the browser, so that a missing one doesn't leave the server running.
 const server = spawn('npx', ['vite', 'preview', '--port', String(PORT), '--strictPort'], { stdio: 'pipe', detached: true });
 const errors: string[] = [];
@@ -867,6 +874,182 @@ try {
   await shot(host, '59-new-hall');
   await host.getByRole('button', { name: 'Close builder' }).click();
   await host.locator('.builder').waitFor({ state: 'detached' });
+
+  step('voice chat: five at most, sealed on the way, and only for people in the shop');
+  assert.match((await head()).get('permissions-policy') ?? '', /microphone=\(self\)/);
+  const breakfast = sql(`select id from places where street = '${street}' and name = 'Yonghe Soy Milk'`);
+  assert.equal(sql(`select p->>'to' from places, jsonb_array_elements(data->'portals') p where id = '${street}' and p->>'label' = 'Soy milk shop'`), breakfast, 'the street has a door to the shop');
+  await desk.grantPermissions(['microphone']);
+  const enterShop = async (p: Page) => {
+    await p.getByRole('button', { name: 'Menu' }).click();
+    await p.getByRole('button', { name: 'Streets', exact: true }).click();
+    await p.locator('.list li.building', { hasText: 'Yonghe Soy Milk' }).getByRole('button', { name: 'Go', exact: true }).click();
+    await p.locator('.where', { hasText: 'Yonghe Soy Milk' }).waitFor();
+  };
+  await enterShop(host);
+  await host.getByRole('button', { name: 'People here: 1' }).waitFor();
+  await host.waitForTimeout(400);
+  await shot(host, '80-soy-milk-shop');
+  assert.equal(await host.getByRole('dialog', { name: 'Voice chat' }).count(), 0, 'nobody to talk to yet');
+
+  // A second person, in a browser of their own.
+  const line2 = await browser.newContext({ ...devices['Pixel 5'], permissions: ['microphone'] });
+  const caller = await line2.newPage();
+  watch(caller, 'caller');
+  const pal = invited();
+  await caller.goto(BASE);
+  await caller.getByRole('button', { name: 'I have an invitation' }).click();
+  await caller.getByLabel('Name').fill('Lan');
+  await caller.getByLabel('Email').fill(pal.email);
+  await caller.getByLabel('Invitation code').fill(pal.code);
+  await caller.getByLabel('Password').fill('correct horse battery');
+  await caller.getByRole('button', { name: 'Create account', exact: true }).click();
+  await caller.getByRole('button', { name: 'Save and continue' }).click();
+  await caller.getByRole('button', { name: 'Enter Old Street' }).click();
+  await caller.getByPlaceholder('Say something').waitFor();
+  await enterShop(caller);
+
+  const asked = (p: Page) => p.getByRole('dialog', { name: 'Voice chat' }), line = (p: Page) => p.getByRole('region', { name: 'Voice chat' });
+  await asked(host).getByText('Start a voice chat?').waitFor();
+  await asked(caller).getByText('Start a voice chat?').waitFor();
+  await shot(caller, '81-voice-prompt-phone');
+  await shot(host, '81-voice-prompt');
+  await asked(caller).getByRole('button', { name: 'Not now' }).click();
+  await caller.getByRole('button', { name: 'Start voice chat' }).waitFor();
+
+  await asked(host).getByRole('button', { name: 'Start' }).click();
+  await line(host).getByText('Waiting for someone to join.').waitFor();
+  await asked(caller).getByText('Join the voice chat with Mei?').waitFor();
+  await asked(caller).getByRole('button', { name: 'Join' }).click();
+  // Each hears the other's beeps, sealed and opened again on the way.
+  await line(host).locator('li.talking', { hasText: 'Lan' }).waitFor({ timeout: 15000 });
+  await line(caller).locator('li.talking', { hasText: 'Mei' }).waitFor({ timeout: 15000 });
+  assert.equal(await host.getByText('connecting…').count(), 0);
+  await shot(host, '82-call');
+  await shot(caller, '82-call-phone');
+
+  // Going quiet.
+  await line(caller).getByRole('button', { name: 'Mute' }).click();
+  await line(host).locator('li', { hasText: '🔇 Lan' }).waitFor();
+  await host.waitForTimeout(700);
+  for (let i = 0; i < 12; i++) { assert.equal(await line(host).locator('li.talking', { hasText: 'Lan' }).count(), 0, 'a muted microphone sends nothing'); await host.waitForTimeout(120); }
+  await line(caller).getByRole('button', { name: 'Unmute' }).click();
+  await line(host).locator('li.talking', { hasText: 'Lan' }).waitFor();
+  // The microphone is still announced while a panel covers the town.
+  await caller.getByRole('button', { name: 'Menu' }).click();
+  await caller.getByRole('button', { name: 'Mic on. Mute' }).waitFor();
+  await caller.waitForTimeout(400);
+  await shot(caller, '83-mic-on-phone');
+  await caller.getByRole('button', { name: 'Close Menu' }).click();
+
+  // Changing clothes connects to the room afresh, as a dropped connection would, and the call picks up again.
+  await caller.getByRole('button', { name: 'Your character' }).click();
+  await caller.getByRole('button', { name: 'Surprise me' }).click();
+  await caller.getByRole('button', { name: 'Save', exact: true }).click();
+  await until('them to join again', async () => (await line(host).locator('li', { hasText: 'Lan' }).count()) === 1 && (await line(caller).count()) === 1);
+  await line(host).locator('li.talking', { hasText: 'Lan' }).waitFor({ timeout: 15000 });
+  await line(caller).locator('li.talking', { hasText: 'Mei' }).waitFor({ timeout: 15000 });
+
+  // Someone in the room but not in the call learns who is talking, and nothing more.
+  const snoop = await (await bot('Snoop')).enter(breakfast);
+  assert.ok(!JSON.stringify(snoop.got).includes('"voice":{') && !JSON.stringify(snoop.got).includes('"sid"'), 'the room keeps its notes to itself');
+  const states = (b: typeof snoop) => b.got.filter((x) => x.t === 'voice' && x.go === 'state');
+  snoop.send({ t: 'voice', go: 'look' });
+  await until('the callers', () => states(snoop).slice(-1)[0]?.calls.length === 2);
+  const target = states(snoop).slice(-1)[0].calls[0].sid as string;
+  // A made-up key, a made-up packet of sound, and a mute, none of which should get anywhere.
+  const wrap = 'A'.repeat(64), key = `B${'A'.repeat(86)}=`, packet = (n: number, size = 664) => Buffer.alloc(size, n);
+  snoop.send({ t: 'voice', go: 'key', to: target, wrap });
+  snoop.ws.send(packet(1));
+  snoop.send({ t: 'voice', go: 'mute', on: true });
+  // Four and five fit, and the sixth doesn't.
+  const others = await Promise.all(['Four', 'Five', 'Six'].map(async (n) => { const b = await (await bot(n)).enter(breakfast); b.send({ t: 'voice', go: 'look' }); return b; }));
+  for (const b of [snoop, ...others]) b.send({ t: 'voice', go: 'join', key });
+  await until('everyone to hear back', () => [snoop, ...others].every((b) => b.got.some((x) => x.t === 'voice' && (x.go === 'joined' || x.go === 'refused'))));
+  const admitted = [snoop, ...others].filter((b) => b.got.some((x) => x.go === 'joined'));
+  assert.equal(admitted.length, 3, 'a crowd arriving together can’t slip past the limit');
+  await until('five callers', () => states(snoop).slice(-1)[0]?.calls.length === 5);
+  assert.ok([snoop, ...others].some((b) => b.got.some((x) => x.go === 'refused' && /full/.test(x.why))));
+  // Sound reaches the callers and nobody else, marked by the room with who it came from.
+  const [spy, fifth] = admitted, outside = [snoop, ...others].find((b) => !admitted.includes(b))!, sidOf = (b: typeof snoop) => b.got.find((x) => x.go === 'joined')!.sid as string;
+  await until('the beeps', () => fifth.sound.length > 5);
+  assert.ok(fifth.sound.every((s) => s.packet.length === 664 && s.from !== sidOf(fifth)), 'always the same size, and never an echo');
+  spy.ws.send(packet(2));
+  spy.ws.send(packet(3, 663));
+  spy.ws.send(packet(3, 665));
+  spy.send({ t: 'voice', go: 'key', to: sidOf(fifth), wrap });
+  spy.send({ t: 'voice', go: 'key', to: sidOf(fifth), wrap: 'junk' });
+  await until('the packet', () => fifth.sound.some((s) => s.from === sidOf(spy) && s.packet.equals(packet(2))));
+  await until('the key', () => fifth.got.some((x) => x.go === 'key' && x.from === sidOf(spy) && x.wrap === wrap));
+  spy.send({ t: 'voice', go: 'mute', on: true });
+  spy.ws.send(packet(4));
+  await host.waitForTimeout(500);
+  assert.ok(!fifth.sound.some((s) => s.packet.equals(packet(1)) || s.packet[9] === 3 && s.packet[600] === 3 || s.packet.equals(packet(4))), 'nothing from outsiders, of the wrong size, or from anyone muted');
+  assert.equal(fifth.got.filter((x) => x.go === 'key' && x.wrap === 'junk').length, 0);
+  assert.equal(outside.sound.length, 0, 'someone who isn’t in the call is sent no sound');
+  const soFar = spy.sound.length;
+  spy.send({ t: 'voice', go: 'leave' });
+  await host.waitForTimeout(300);
+  const after = spy.sound.length;
+  await host.waitForTimeout(1500);
+  assert.ok(after >= soFar && spy.sound.length === after, 'nor is someone who has left');
+  spy.send({ t: 'voice', go: 'join', key });
+  await line(host).locator('li').nth(4).waitFor();
+  await shot(host, '84-full');
+  // Every building draws on the same allowance, and once it is spent nobody can start another call.
+  const spare = sql(`select string_agg(id::text, ',') from places where street = '${street}' and id <> '${breakfast}'`).split(',');
+  sql(`update places set data = jsonb_set(data, '{voice}', 'true') where id in ('${spare.join("','")}')`);
+  const late7 = await bot('Seven'), answers: string[] = [];
+  for (const id of spare) {
+    const b = await late7.enter(id);
+    b.send({ t: 'voice', go: 'join', key });
+    await b.wait('an answer', (x) => x.go === 'joined' || x.go === 'refused');
+    answers.push(b.got.find((x) => x.go === 'joined' || x.go === 'refused')!.why ?? 'joined');
+    b.ws.close();
+  }
+  assert.match(answers[answers.length - 1], /share of today/);
+  sql(`update places set data = jsonb_set(data, '{voice}', 'false') where id in ('${spare.join("','")}')`);
+  for (const b of [snoop, ...others]) b.ws.close();
+  await until('them to leave the call', async () => (await line(host).locator('li').count()) === 2);
+
+  // Walking out hangs up at once.
+  await caller.getByRole('button', { name: 'Menu' }).click();
+  await caller.getByRole('button', { name: 'Home screen' }).click();
+  await until('the call to empty', async () => (await line(host).locator('li').count()) === 1);
+  // Back in, then turned away by the host: the others hang up on them without waiting for their page to agree.
+  await caller.getByRole('button', { name: /^Enter / }).click();
+  await caller.locator('.where', { hasText: 'Yonghe Soy Milk' }).waitFor();
+  await asked(caller).getByRole('button', { name: 'Join' }).click();
+  await line(host).locator('li.talking', { hasText: 'Lan' }).waitFor({ timeout: 15000 });
+  await host.getByRole('button', { name: /^People here/ }).click();
+  await host.locator('.list li', { hasText: 'Lan' }).getByRole('button', { name: 'View' }).click();
+  await host.getByRole('button', { name: 'Ask to leave' }).click();
+  await until('the call to empty again', async () => (await line(host).locator('li').count()) === 1);
+  await caller.getByText('The host asked you to leave this place.').waitFor();
+  assert.equal(await line(caller).count(), 0, 'and their microphone is off');
+  await caller.getByRole('button', { name: 'Come back in' }).click();
+  await asked(caller).getByRole('button', { name: 'Join' }).click();
+  await line(host).locator('li', { hasText: 'Lan' }).waitFor();
+
+  // The host turns voice chat off, which ends the call for everyone.
+  await host.getByRole('button', { name: 'Menu' }).click();
+  await host.getByRole('button', { name: 'Edit this place' }).click();
+  await host.getByRole('tab', { name: 'Place' }).click();
+  const allowed = host.getByLabel('Voice chat, for up to 5 people');
+  assert.equal(await allowed.isChecked(), true);
+  await shot(host, '85-voice-setting');
+  await allowed.click();
+  await host.getByRole('button', { name: 'Save', exact: true }).click();
+  await caller.getByText('The voice chat has ended.').waitFor();
+  await line(caller).waitFor({ state: 'detached' });
+  assert.equal(await caller.getByRole('button', { name: /voice chat/ }).count(), 0, 'and there is no way to start another');
+  await host.getByRole('button', { name: 'Close builder' }).click();
+  assert.equal(await line(host).count(), 0);
+  await line2.close();
+  await host.getByRole('button', { name: 'Menu' }).click();
+  await host.getByRole('button', { name: 'Streets', exact: true }).click();
+  await host.locator('.list li.building', { hasText: 'Martial Hall' }).getByRole('button', { name: 'Go', exact: true }).click();
+  await host.locator('.where', { hasText: 'Martial Hall' }).waitFor();
 
   step('photos: sealed on the way, seen once for ten seconds, and never kept');
   /** A photo as a camera might make it: large, with a location hidden inside. */

@@ -10,7 +10,8 @@ import { isHeld, isRide, parseSpot } from '../src/shared/interact.ts';
 import { cleanLook } from '../src/shared/look.ts';
 import { SIZE } from '../src/shared/place.ts';
 import { TILE } from '../src/shared/catalog.ts';
-import { CLOSE, HISTORY, MAX_CHAT, PHOTO, PING, PONG, GAMES, type Admission, type ChatLine, type GameId, type Score, type Player, type ServerMsg } from '../src/shared/protocol.ts';
+import { CLOSE, HISTORY, MAX_CHAT, PHOTO, PING, PONG, GAMES, type Admission, type ChatLine, type GameId, type Score, type Caller, type Player, type ServerMsg, MAX_CALL, SOUND } from '../src/shared/protocol.ts';
+import { affords, Credit } from './budget.ts';
 
 const PROTOCOL = 'laojie';
 const MAX_POS = SIZE.max * TILE;
@@ -64,9 +65,9 @@ async function evict(request: Request, env: Env, ctx: ExecutionContext): Promise
   const host = await ask(env, token, 'rpc/is_host', { method: 'POST', body: '{}' });
   if (!host.ok || (await host.json()) !== true) return Response.json({ error: 'host only' }, { status: 403, headers: SECURE });
   // What happens comes from the database, never from the request.
-  const rows = async (path: string) => { const r = await ask(env, token, path); return r.ok ? ((await r.json()) as { id: string; is_banned?: boolean; is_published?: boolean; is_private?: boolean; is_host?: boolean; is_limited?: boolean; person?: string; street?: string | null }[]) : null; };
+  const rows = async (path: string) => { const r = await ask(env, token, path); return r.ok ? ((await r.json()) as { id: string; is_banned?: boolean; is_published?: boolean; is_private?: boolean; is_host?: boolean; is_limited?: boolean; person?: string; street?: string | null; voice?: unknown }[]) : null; };
   // A street comes with its buildings, which close when it does.
-  const [who, places, lists] = await Promise.all([person ? rows(`profiles?id=eq.${person}&select=is_host,is_banned,is_limited`) : [], rows(`places?select=id,street,is_published,is_private${place ? `&or=(id.eq.${place},street.eq.${place})` : ''}`), person ? rows(`street_guests?person=eq.${person}&select=street`) : []]);
+  const [who, places, lists] = await Promise.all([person ? rows(`profiles?id=eq.${person}&select=is_host,is_banned,is_limited`) : [], rows(`places?select=id,street,is_published,is_private,voice:data->voice${place ? `&or=(id.eq.${place},street.eq.${place})` : ''}`), person ? rows(`street_guests?person=eq.${person}&select=street`) : []]);
   if (!who || !places || !lists) return Response.json({ error: 'database unavailable' }, { status: 502, headers: SECURE });
   if (person && who[0]?.is_banned) await Promise.all(places.map((p) => ctx.exports.Room.getByName(p.id).evict(person)));
   else if (person && who[0] && !who[0].is_host) {
@@ -85,7 +86,7 @@ async function evict(request: Request, env: Env, ctx: ExecutionContext): Promise
     const chosen = guests.map((g) => String(g.person));
     await Promise.all(places.map((p) => ctx.exports.Room.getByName(p.id).only(chosen)));
   }
-  if (place && target) await ctx.exports.Room.getByName(place).changed();
+  if (place && target) await ctx.exports.Room.getByName(place).changed(hasVoice(target));
   return new Response(null, { status: 204, headers: SECURE });
 }
 
@@ -102,6 +103,9 @@ async function around(request: Request, env: Env, ctx: ExecutionContext): Promis
   const turns = Object.fromEntries(places.flatMap((p, i) => (seen[i].turns ? [[p.id, seen[i].turns]] : [])));
   return Response.json({ ...Object.fromEntries(places.map((p, i) => [p.id, seen[i].names])), turns }, { headers: SECURE });
 }
+
+/** Whether the host allows voice chat in a place. Streets are too crowded for it. */
+const hasVoice = (p: { street?: unknown; voice?: unknown } | undefined): boolean => Boolean(p?.street) && p?.voice === true;
 
 /** Reads a token's contents without checking them. */
 function claims(token: string): Record<string, unknown> {
@@ -125,9 +129,12 @@ async function enter(request: Request, env: Env, ctx: ExecutionContext, url: URL
 
   // Supabase verifies the token's signature and applies row-level security, so this one
   // call both authenticates the caller and checks they may enter.
-  let res: Response;
+  let res: Response, about: Response;
   try {
-    res = await ask(env, token, 'rpc/enter_place', { method: 'POST', body: JSON.stringify({ place }) });
+    [res, about] = await Promise.all([
+      ask(env, token, 'rpc/enter_place', { method: 'POST', body: JSON.stringify({ place }) }),
+      ask(env, token, `places?id=eq.${place}&select=street,voice:data->voice`),
+    ]);
   } catch (error) {
     console.error(JSON.stringify({ event: 'supabase_unreachable', error: String(error) }));
     return refuse(1013, 'Database unreachable');
@@ -141,7 +148,8 @@ async function enter(request: Request, env: Env, ctx: ExecutionContext, url: URL
     id, name: text(who.name, 20) || 'Traveler', host: who.host === true, look: cleanLook(who.look),
     x: int(Number(url.searchParams.get('x')), 0, MAX_POS, 0), y: int(Number(url.searchParams.get('y')), 0, MAX_POS, 0),
   };
-  const headers = new Headers({ upgrade: 'websocket', 'x-admission': encodeURIComponent(JSON.stringify(admission)) });
+  const [row] = about.ok ? ((await about.json()) as { street: unknown; voice: unknown }[]) : [];
+  const headers = new Headers({ upgrade: 'websocket', 'x-voice': hasVoice(row) ? '1' : '0', 'x-admission': encodeURIComponent(JSON.stringify(admission)) });
   return ctx.exports.Room.getByName(place).fetch('https://room/', { headers });
 }
 
@@ -149,11 +157,37 @@ async function enter(request: Request, env: Env, ctx: ExecutionContext, url: URL
 type Stored = { match: Match; seen: string[] };
 
 /** What a connection remembers while the room sleeps. */
-type Kept = Player & { boards?: boolean; /** Their public key, for sealing photos to. */ key?: string; /** Their allowance of photos, which has to outlast the room's naps. */ shares?: Bucket };
+type Kept = Player & { boards?: boolean; /** Their public key, for sealing photos to. */ key?: string; /** Their allowance of photos, which has to outlast the room's naps. */ shares?: Bucket; /** Their page knows about voice chat. */ hears?: boolean; voice?: Voice };
+
+/** Someone's place in the call. It is only held for them until they are `in`. */
+type Voice = { sid: string; at: number; muted: boolean; key: string; in?: boolean };
 
 type Bucket = { tokens: number; at: number };
 /** `burst` at once, refilled at `rate` per second. `any` counts every message, valid or not. */
-const LIMITS = { act: { burst: 30, rate: 15 }, chat: { burst: 5, rate: 0.7 }, game: { burst: 6, rate: 0.6 }, photo: { burst: 3, rate: 0.1 }, any: { burst: 150, rate: 40 } } as const;
+const LIMITS = { act: { burst: 30, rate: 15 }, chat: { burst: 5, rate: 0.7 }, game: { burst: 6, rate: 0.6 }, photo: { burst: 3, rate: 0.1 }, call: { burst: 4, rate: 0.1 }, signal: { burst: 30, rate: 2 }, /* Twelve and a half packets a second, and some to catch up with. */ sound: { burst: 50, rate: 14 }, any: { burst: 150, rate: 40 } } as const;
+
+/** There is one meter for the whole town. */
+const METER = 'town';
+
+/** Keeps voice chat to its share of the day's free allowance, so that talking can't stop the town. */
+export class Meter extends DurableObject<Env> {
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS days (day INTEGER PRIMARY KEY, blocks INTEGER NOT NULL)');
+  }
+
+  /** Pays for one block of sound, if there is one left today. Days change at 00:00 UTC, when Cloudflare's do. */
+  spend(): boolean {
+    const { sql } = this.ctx.storage, day = Math.floor(Date.now() / 86_400_000);
+    const used = sql.exec<{ blocks: number }>('SELECT blocks FROM days WHERE day = ?', day).toArray()[0]?.blocks ?? 0;
+    if (!affords(used, Number(this.env.VOICE_HOURS))) { console.warn(JSON.stringify({ event: 'voice_allowance_spent' })); return false; }
+    sql.exec('INSERT INTO days (day, blocks) VALUES (?, 1) ON CONFLICT (day) DO UPDATE SET blocks = blocks + 1', day);
+    sql.exec('DELETE FROM days WHERE day < ?', day - 30);
+    return true;
+  }
+}
+
+const SPENT = 'Voice chat has used up its share of today. It comes back at 00:00 UTC.';
 
 /**
  * One instance per place. Clients announce changes in direction and everyone
@@ -165,6 +199,7 @@ export class Room extends DurableObject<Env> {
   #casts = new Map<string, number>();
   /** By person, not by connection, so reconnecting doesn't earn a fresh allowance. */
   #buckets = new Map<string, Record<keyof typeof LIMITS, Bucket>>();
+  #credit = new Credit(async () => this.ctx.exports.Meter.getByName(METER).spend());
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -176,6 +211,7 @@ export class Room extends DurableObject<Env> {
     ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS claws (who TEXT PRIMARY KEY, toys TEXT NOT NULL)');
     // `data` holds the whole game; the other columns are only there to find it by.
     ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS matches (id INTEGER PRIMARY KEY AUTOINCREMENT, a TEXT, b TEXT, over INTEGER NOT NULL DEFAULT 0, /* when it ended */ data TEXT NOT NULL)');
+    ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS voice (one INTEGER PRIMARY KEY CHECK (one = 1), open INTEGER NOT NULL)');
     ctx.storage.sql.exec(HALL_TABLE);
     for (const table of SHOP_TABLES) ctx.storage.sql.exec(table);
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair(PING, PONG));
@@ -185,7 +221,8 @@ export class Room extends DurableObject<Env> {
     const who = JSON.parse(decodeURIComponent(request.headers.get('x-admission') ?? '')) as Admission;
     const others = this.#players(who.id);
     if (others.length >= Number(this.env.MAX_PLAYERS) && !who.host) return refuse(CLOSE.full, 'This place is full');
-    for (const ws of this.ctx.getWebSockets(who.id)) ws.close(CLOSE.replaced, 'Opened somewhere else');
+    this.#allowVoice(request.headers.get('x-voice') === '1');
+    for (const ws of this.ctx.getWebSockets(who.id)) { this.#hangUp(ws); ws.close(CLOSE.replaced, 'Opened somewhere else'); }
 
     const { 0: client, 1: server } = new WebSocketPair();
     const player: Player = { ...who, dx: 0, dy: 0, f: 0, c: 0, gesture: null, spot: null };
@@ -204,6 +241,7 @@ export class Room extends DurableObject<Env> {
 
   /** Shows someone out. `denied` means they can't come back in. */
   evict(id: string, denied = false): void {
+    for (const ws of this.ctx.getWebSockets(id)) this.#hangUp(ws);
     for (const ws of this.ctx.getWebSockets(id)) if (denied) ws.close(CLOSE.denied, 'Not allowed in'); else ws.close(CLOSE.kicked, 'The host asked you to leave');
   }
 
@@ -211,24 +249,26 @@ export class Room extends DurableObject<Env> {
   only(chosen: string[]): void {
     for (const ws of this.ctx.getWebSockets()) {
       const who = ws.deserializeAttachment() as Player | null;
-      if (!who?.host && !chosen.includes(who?.id ?? '')) ws.close(CLOSE.denied, 'Not allowed in');
+      if (!who?.host && !chosen.includes(who?.id ?? '')) { this.#hangUp(ws); ws.close(CLOSE.denied, 'Not allowed in'); }
     }
   }
 
   /** Closes the place to visitors, and forgets what was said there if it is gone for good. */
   shut(gone: boolean): void {
-    for (const ws of this.ctx.getWebSockets()) if (gone || !(ws.deserializeAttachment() as Player | null)?.host) ws.close(CLOSE.shut, 'This place has closed');
-    if (gone) for (const table of ['chat', 'scores', 'duels', 'riddle', 'claws', 'matches', 'fighters', 'trials', 'desks']) this.ctx.storage.sql.exec(`DELETE FROM ${table}`);
+    for (const ws of this.ctx.getWebSockets()) if (gone || !(ws.deserializeAttachment() as Player | null)?.host) { this.#hangUp(ws); ws.close(CLOSE.shut, 'This place has closed'); }
+    if (gone) for (const table of ['chat', 'scores', 'duels', 'riddle', 'claws', 'matches', 'fighters', 'trials', 'desks', 'voice']) this.ctx.storage.sql.exec(`DELETE FROM ${table}`);
   }
 
   /** The host has saved new scenery, from wherever they are. */
-  changed(): void {
+  changed(voice: boolean): void {
+    this.#allowVoice(voice);
     this.#broadcast({ t: 'updated' });
   }
 
   webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer): void | Promise<void> {
     const me = ws.deserializeAttachment() as Kept | null;
     if (!me || ws.readyState !== WebSocket.OPEN) return;
+    if (typeof raw !== 'string' && raw.byteLength === SOUND.bytes && me.voice?.in && this.#allow(me.id, 'sound')) return this.#pass(me.voice, raw);
     if (!this.#allow(me.id, 'any')) return ws.close(CLOSE.flood, 'Too many messages');
     if (typeof raw !== 'string') return;
     // Only photos may be long, and those are counted before the work of reading one.
@@ -312,6 +352,25 @@ export class Room extends DurableObject<Env> {
         if (msg.go === 'who') this.#send(ws, { t: 'photo', go: 'keys', keys: Object.fromEntries(this.#sealable(me.id).map((o) => [o.id, o.key])) });
         return;
       }
+      case 'voice': {
+        if (msg.go === 'look') {
+          if (!this.#allow(me.id, 'act')) return;
+          ws.serializeAttachment({ ...me, hears: true } satisfies Kept);
+          return this.#send(ws, this.#call());
+        }
+        if (msg.go === 'join') return this.#joinCall(ws, me, msg.key);
+        if (!me.voice?.in) return;
+        if (msg.go === 'leave') return this.#hangUp(ws);
+        if (!this.#allow(me.id, 'signal')) return;
+        if (msg.go === 'mute') {
+          ws.serializeAttachment({ ...me, voice: { ...me.voice, muted: msg.on === true } } satisfies Kept);
+          return this.#tellCall();
+        }
+        if (msg.go !== 'key' || typeof msg.wrap !== 'string' || !B64.wrap.test(msg.wrap)) return;
+        const other = this.#callers().find((o) => o.voice.in && o.voice.sid === msg.to && o.id !== me.id);
+        if (other) this.#send(other.ws, { t: 'voice', go: 'key', from: me.voice.sid, wrap: msg.wrap });
+        return;
+      }
       case 'hall': {
         if (!this.#allow(me.id, msg.go === 'fight' ? 'game' : 'act')) return this.#send(ws, { t: 'note', text: 'Catch your breath for a moment.' });
         const visit = visitHall(this.ctx.storage.sql, me, msg);
@@ -332,6 +391,79 @@ export class Room extends DurableObject<Env> {
         // Finishing a turn is free: starting it already counted.
         if ((msg.t === 'fish' && msg.go === 'reel' && this.#casts.has(me.id)) || (msg.t === 'claw' && typeof msg.x === 'number' && this.#toys(me.id)) || this.#allow(me.id, 'game')) this.#game(ws, me, msg); else this.#send(ws, { t: 'note', text: 'One moment. Give the others a turn.' });
     }
+  }
+
+  /** Everyone with a place in the call, in the order they took it. */
+  #callers(): { ws: WebSocket; id: string; name: string; voice: Voice }[] {
+    return this.ctx.getWebSockets().flatMap((ws) => {
+      const o = ws.readyState === WebSocket.OPEN ? (ws.deserializeAttachment() as Kept | null) : null;
+      return o?.voice ? [{ ws, id: o.id, name: o.name, voice: o.voice }] : [];
+    }).sort((a, b) => a.voice.at - b.voice.at);
+  }
+
+  #voiceOpen(): boolean {
+    return this.ctx.storage.sql.exec<{ open: number }>('SELECT open FROM voice').toArray()[0]?.open === 1;
+  }
+
+  /** Opens the place to voice chat, or closes it and ends the call. */
+  #allowVoice(on: boolean): void {
+    if (on === this.#voiceOpen()) return;
+    this.ctx.storage.sql.exec('INSERT INTO voice (one, open) VALUES (1, ?) ON CONFLICT (one) DO UPDATE SET open = excluded.open', on ? 1 : 0);
+    if (!on) for (const o of this.#callers()) this.#hangUp(o.ws, false);
+    this.#tellCall();
+  }
+
+  #call(): ServerMsg {
+    const calls = this.#callers().flatMap((o): Caller[] => (o.voice.in ? [{ id: o.id, sid: o.voice.sid, name: o.name, muted: o.voice.muted, key: o.voice.key }] : []));
+    return { t: 'voice', go: 'state', open: this.#voiceOpen(), calls };
+  }
+
+  /** Tells everyone here who is in the call. The callers' pages hang up on anyone who isn't listed. */
+  #tellCall(): void {
+    const news = this.#call();
+    for (const ws of this.ctx.getWebSockets()) if ((ws.deserializeAttachment() as Kept | null)?.hears) this.#send(ws, news);
+  }
+
+  async #joinCall(ws: WebSocket, me: Kept, key: unknown): Promise<void> {
+    const refuse = (why: string) => this.#send(ws, { t: 'voice', go: 'refused', why });
+    if (me.voice || typeof key !== 'string' || !B64.key.test(key)) return;
+    if (!this.#voiceOpen()) return refuse('There’s no voice chat here.');
+    const callers = this.#callers();
+    if (callers.length >= MAX_CALL) return refuse(`The voice chat is full. It fits ${MAX_CALL} people.`);
+    if (!this.#allow(me.id, 'call')) return refuse('One moment. Try again in a few seconds.');
+    // Their place is held while the meter answers, or a crowd arriving together could slip past the limit.
+    const sid = crypto.randomUUID(), voice: Voice = { sid, at: Math.max(Date.now(), (callers.at(-1)?.voice.at ?? 0) + 1), muted: false, key };
+    ws.serializeAttachment({ ...me, voice } satisfies Kept);
+    const paid = await this.#credit.ready(Date.now());
+    // They may have left, moved, or been shown out in the meantime.
+    const now = ws.deserializeAttachment() as Kept;
+    if (ws.readyState !== WebSocket.OPEN || now.voice?.sid !== sid) return;
+    if (!paid) { this.#hangUp(ws, false); return refuse(SPENT); }
+    ws.serializeAttachment({ ...now, voice: { ...now.voice, in: true } } satisfies Kept);
+    this.#send(ws, { t: 'voice', go: 'joined', sid });
+    this.#tellCall();
+  }
+
+  /** Takes someone out of the call. From then on they are sent no sound, and none of theirs is passed on. */
+  #hangUp(ws: WebSocket, tell = true): void {
+    const { voice, ...me } = (ws.deserializeAttachment() ?? {}) as Kept;
+    if (!voice) return;
+    ws.serializeAttachment(me);
+    if (tell) this.#tellCall();
+  }
+
+  /** Passes a packet of sound to everyone else in the call. The room can't open it, and keeps nothing. */
+  #pass(from: Voice, sealed: ArrayBuffer): void {
+    if (from.muted) return;
+    const ok = this.#credit.use(Date.now(), () => {
+      for (const o of this.#callers()) { this.#hangUp(o.ws, false); this.#send(o.ws, { t: 'voice', go: 'refused', why: SPENT }); }
+      this.#tellCall();
+    });
+    if (!ok) return;
+    const sid = new TextEncoder().encode(from.sid), packet = new Uint8Array(sid.length + sealed.byteLength);
+    packet.set(sid);
+    packet.set(new Uint8Array(sealed), sid.length);
+    for (const o of this.#callers()) if (o.voice.in && o.voice.sid !== from.sid) try { o.ws.send(packet); } catch { /* The socket closed first. */ }
   }
 
   #served(ws: WebSocket, me: Player, sitting: Sitting | null): void {
@@ -561,6 +693,7 @@ export class Room extends DurableObject<Env> {
   #left(ws: WebSocket): void {
     const me = ws.deserializeAttachment() as Player | null;
     if (!me) return;
+    this.#hangUp(ws);
     // A reload opens the new socket before the old one finishes closing.
     if (this.ctx.getWebSockets(me.id).some((o) => o !== ws && o.readyState === WebSocket.OPEN)) return;
     this.#casts.delete(me.id);
@@ -571,8 +704,11 @@ export class Room extends DurableObject<Env> {
   #players(except: string): Player[] {
     const seen = new Map<string, Player>();
     for (const ws of this.ctx.getWebSockets()) {
-      const p = ws.readyState === WebSocket.OPEN ? (ws.deserializeAttachment() as Player | null) : null;
-      if (p && p.id !== except) seen.set(p.id, p);
+      const p = ws.readyState === WebSocket.OPEN ? (ws.deserializeAttachment() as Kept | null) : null;
+      if (!p || p.id === except) continue;
+      // What the room keeps for itself stays here.
+      const { boards: _b, key: _k, shares: _s, hears: _h, voice: _v, ...player } = p;
+      seen.set(p.id, player);
     }
     return [...seen.values()];
   }
@@ -622,7 +758,7 @@ export class Room extends DurableObject<Env> {
     // Allowances are full again within half a minute, so older ones are safe to forget.
     if (this.#buckets.size > 200) for (const [k, s] of this.#buckets) if (now - s.any.at > 30000) this.#buckets.delete(k);
     let set = this.#buckets.get(id);
-    if (!set) this.#buckets.set(id, (set = { act: { tokens: LIMITS.act.burst, at: now }, chat: { tokens: LIMITS.chat.burst, at: now }, game: { tokens: LIMITS.game.burst, at: now }, photo: { tokens: LIMITS.photo.burst, at: now }, any: { tokens: LIMITS.any.burst, at: now } }));
+    if (!set) this.#buckets.set(id, (set = Object.fromEntries(Object.entries(LIMITS).map(([k, l]) => [k, { tokens: l.burst, at: now }])) as Record<keyof typeof LIMITS, Bucket>));
     const b = set[kind], { burst, rate } = LIMITS[kind];
     b.tokens = Math.min(burst, b.tokens + ((now - b.at) / 1000) * rate);
     b.at = now;

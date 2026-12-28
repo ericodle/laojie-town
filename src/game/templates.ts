@@ -18,7 +18,7 @@ function pen(p: Place) {
   };
 }
 
-export function oldStreet(teahouse: string, hall: string, shop: string): Place {
+export function oldStreet(teahouse: string, hall: string, shop: string, soymilk: string): Place {
   const p = emptyPlace(64, 44, tileIndex('grass'));
   const { fill, put } = pen(p);
   // Shop floor line, the brick street, and a market plaza running down to the river.
@@ -70,7 +70,7 @@ export function oldStreet(teahouse: string, hall: string, shop: string): Place {
   put('board', 35.5, 31.5, { s: '歡迎光臨' });
 
   p.spawn = { x: 31, y: 24 };
-  p.portals.push({ x: 18, y: 13, w: 3, h: 1, to: teahouse, label: 'Teahouse' }, { x: 47, y: 13, w: 3, h: 1, to: hall, label: 'Martial hall' }, { x: 52, y: 13, w: 3, h: 1, to: shop, label: 'Computer shop' });
+  p.portals.push({ x: 18, y: 13, w: 3, h: 1, to: teahouse, label: 'Teahouse' }, { x: 47, y: 13, w: 3, h: 1, to: hall, label: 'Martial hall' }, { x: 52, y: 13, w: 3, h: 1, to: shop, label: 'Computer shop' }, { x: 8, y: 13, w: 3, h: 1, to: soymilk, label: 'Soy milk shop' });
   return p;
 }
 
@@ -123,6 +123,23 @@ export function computerShop(street: string, back = 'Old Street'): Place {
   return p;
 }
 
+export function soyMilkShop(street: string, back = 'Old Street'): Place {
+  const p = emptyPlace(24, 18, tileIndex('void'));
+  const { fill, put } = pen(p);
+  fill('terrazzo', 3, 4, 18, 11);
+  fill('mosaic', 11, 13, 2, 2);
+  put('shelf', 3, 5, { v: 1 }); put('neon', 5.5, 5, { s: '永和豆漿', c: '#d94b41' }); put('stall', 8, 6, { v: 4, s: '永和豆漿', c: '#d94b41' }); put('stall', 13, 6, { v: 7, s: '燒餅油條', c: '#d94b41' }); put('neon', 17, 5, { s: '早點', c: '#3f8f78' }); put('shelf', 19, 5, { v: 1 });
+  for (const [x, y] of [[5, 9.5], [16, 9.5], [5, 13], [16, 13]]) put('table', x, y);
+  put('rug', 10.5, 10.5); put('table', 10.75, 10);
+  put('planter', 3, 7, { v: 2 }); put('planter', 20, 7); put('crates', 3, 14.5); put('cat', 19, 14, { flip: true });
+  put('lanterns', 4, 8); put('lanterns', 14, 8);
+  p.spawn = { x: 12, y: 12 };
+  p.light = 'dusk';
+  p.voice = true;
+  p.portals.push({ x: 11, y: 14, w: 2, h: 1, to: street, label: back });
+  return p;
+}
+
 export function harbor(shed: string): Place {
   const p = emptyPlace(56, 40, tileIndex('grass'));
   const { fill, put } = pen(p);
@@ -163,11 +180,12 @@ type NewPlace = { id: string; name: string; description: string; street: string 
 /** Ready-made streets. Each returns the street first, then its buildings. */
 export const THEMES: readonly { id: string; name: string; description: string; make: (id: string, newId: () => string) => NewPlace[] }[] = [
   { id: 'old-street', name: 'Old Street', description: 'Brick shophouses, a night market, and a temple by the river.',
-    make(id, newId) { const tea = newId(), hall = newId(), shop = newId(); return [
-      { id, name: this.name, description: this.description, street: null, place: oldStreet(tea, hall, shop) },
+    make(id, newId) { const tea = newId(), hall = newId(), shop = newId(), soymilk = newId(); return [
+      { id, name: this.name, description: this.description, street: null, place: oldStreet(tea, hall, shop, soymilk) },
       { id: tea, name: 'Grandma’s Teahouse', description: 'Oolong, tatami, a sleepy cat, and a chess table.', street: id, place: teahouseInterior(id) },
       { id: hall, name: 'Red Lantern Martial Hall', description: 'Train, spar, and climb the ladder to the Old Master.', street: id, place: martialHall(id) },
       { id: shop, name: 'Guanghua Computer Shop', description: 'Rows of computers, bins of cables, and a race to write JavaScript.', street: id, place: computerShop(id) },
+      { id: soymilk, name: 'Yonghe Soy Milk', description: 'Hot soy milk, fresh crullers, and a table to talk around.', street: id, place: soyMilkShop(id) },
     ]; } },
   { id: 'harbor', name: 'Fishing Harbor', description: 'Two piers, bright boats, and a temple for the sea goddess.',
     make(id, newId) { const inside = newId(); return [
@@ -184,4 +202,5 @@ export const BUILDINGS: readonly { id: string; name: string; description: string
   { id: 'teahouse', name: 'Teahouse', description: 'Tea, tatami, and a table for chess and xiangqi.', make: teahouseInterior },
   { id: 'hall', name: 'Martial hall', description: 'Wooden dummies to train on, and opponents to climb past.', make: martialHall },
   { id: 'shop', name: 'Computer shop', description: 'Coding exercises against the clock, with a leaderboard for each.', make: computerShop },
+  { id: 'soymilk', name: 'Soy milk shop', description: 'Breakfast at any hour, with voice chat for up to five people.', make: soyMilkShop },
 ];

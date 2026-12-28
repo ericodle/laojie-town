@@ -24,6 +24,8 @@ export class Connection {
   readonly #where: () => { x: number; y: number };
   readonly #onMessage: (m: ServerMsg) => void;
   readonly #onStatus: (s: Status, reason?: string) => void;
+  /** Given sound from a voice chat, still sealed. */
+  onSound: (packet: ArrayBuffer) => void = () => {};
 
   constructor(place: string, token: () => Promise<string | null>, where: () => { x: number; y: number }, onMessage: (m: ServerMsg) => void, onStatus: (s: Status, reason?: string) => void) {
     this.#place = place;
@@ -41,6 +43,11 @@ export class Connection {
     if (this.#ws?.readyState !== WebSocket.OPEN) return false;
     this.#ws.send(JSON.stringify(msg));
     return true;
+  }
+
+  /** Sound that can't leave right away is dropped, since it would only arrive late and hold up everything behind it. */
+  sendSound(packet: Uint8Array<ArrayBuffer>): void {
+    if (this.#ws?.readyState === WebSocket.OPEN && this.#ws.bufferedAmount < 4 * packet.length) this.#ws.send(packet);
   }
 
   close(): void {
@@ -87,11 +94,13 @@ export class Connection {
     const { x, y } = this.#where();
     const url = `${location.origin.replace(/^http/, 'ws')}/ws/${this.#place}?x=${Math.round(x)}&y=${Math.round(y)}`;
     const ws = new WebSocket(url, ['laojie', token]);
+    ws.binaryType = 'arraybuffer';
     this.#ws = ws;
     // A room can't tell us it has closed our connection until it has heard from us once.
     ws.onopen = () => ws.send(PING);
-    ws.onmessage = (e: MessageEvent<string>) => {
+    ws.onmessage = (e: MessageEvent<string | ArrayBuffer>) => {
       this.#heard = Date.now();
+      if (typeof e.data !== 'string') return this.onSound(e.data);
       if (e.data === PONG) return;
       const msg = JSON.parse(e.data) as ServerMsg;
       if (msg.t === 'welcome') { this.#tries = 0; this.#onStatus('open'); }

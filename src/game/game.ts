@@ -55,7 +55,7 @@ export type GameEvents = {
   shop: () => void;
 };
 
-export type GameMsg = Extract<ServerMsg, { t: 'game' | 'claw' | 'grabbed' | 'riddle' | 'duel' | 'note' | 'scores' | 'matches' | 'match' | 'unmatch' | 'hall' | 'shop' | 'photo' }>;
+export type GameMsg = Extract<ServerMsg, { t: 'game' | 'claw' | 'grabbed' | 'riddle' | 'duel' | 'note' | 'scores' | 'matches' | 'match' | 'unmatch' | 'hall' | 'shop' | 'photo' | 'voice' }>;
 
 export type Self = { id: string; name: string; host: boolean; look: Look };
 
@@ -63,6 +63,8 @@ export class Game {
   readonly placeId: string;
   /** Skips drawing while something else covers the whole screen. */
   asleep = false;
+  /** Who can be heard right now in the voice chat. */
+  talking: ReadonlySet<string> = new Set();
   #canvas: HTMLCanvasElement;
   #g: CanvasRenderingContext2D;
   #scene: Scene;
@@ -115,7 +117,9 @@ export class Game {
   chat(text: string): boolean { return this.#net.send({ t: 'chat', text }); }
   unchat(id: number): void { this.#net.send({ t: 'unchat', id }); }
   kick(id: string): void { this.#net.send({ t: 'kick', id }); }
-  play(m: Extract<ClientMsg, { t: 'claw' | 'duel' | 'scores' | 'board' | 'hall' | 'shop' | 'photo' }>): boolean { return this.#net.send(m); }
+  sound(packet: Uint8Array<ArrayBuffer>): void { this.#net.sendSound(packet); }
+  set onSound(hear: (packet: ArrayBuffer) => void) { this.#net.onSound = hear; }
+  play(m: Extract<ClientMsg, { t: 'claw' | 'duel' | 'scores' | 'board' | 'hall' | 'shop' | 'photo' | 'voice' }>): boolean { return this.#net.send(m); }
 
   /** Uses whatever is closest: the action behind the E key and the on-screen button. */
   use(): void {
@@ -486,7 +490,8 @@ export class Game {
       const x = (Math.round(at.x) - v.x) * v.scale;
       const y = (Math.round(at.y) - v.y) * v.scale;
       // Sneaking hides your name from everyone else.
-      if (!a.c || a === me) this.#label(a.name, x, y + 13 * u, u, a.host ? '#ffd76a' : '#fff6e6');
+      const talks = this.talking.has(a.id);
+      if (!a.c || a === me) this.#label(talks ? `🔊 ${a.name}` : a.name, x, y + 13 * u, u, talks ? '#9be08a' : a.host ? '#ffd76a' : '#fff6e6');
       const top = y - (isRide(a.spot) ? 52 : 43) * v.scale;
       if (a.bubble && a.bubble.until > now) this.#bubble(a.bubble.lines, x, top, u);
       else if (a.shout && a.shout.until > now) {

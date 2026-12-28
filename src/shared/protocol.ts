@@ -12,6 +12,9 @@ export const PONG = 'pong';
 /** Photos: how long one can be seen, how long it waits to be opened, and how big it may be. */
 export const PHOTO = { seconds: 10, waits: 60, edge: 1280, bytes: 260_000 } as const;
 
+/** Voice chats: how many people fit in one. Everyone hears everyone else, so the traffic grows quickly. */
+export const MAX_CALL = 5;
+
 /** WebSocket close codes the client treats as final (no automatic reconnect). */
 export const CLOSE = { replaced: 4001, kicked: 4002, full: 4003, denied: 4004, shut: 4005, flood: 4006 } as const;
 
@@ -41,7 +44,33 @@ export type ClientMsg =
   | ({ t: 'board' } & BoardMsg)
   | ({ t: 'hall' } & HallMsg)
   | ({ t: 'shop' } & ShopMsg)
-  | ({ t: 'photo' } & PhotoMsg);
+  | ({ t: 'photo' } & PhotoMsg)
+  | ({ t: 'voice' } & VoiceMsg);
+
+/** Sound travels in packets of `samples`, at `rate` samples a second. `bytes` is the exact size of a sealed one: its number, a small header, two samples to a byte, and the seal. */
+export const SOUND = { rate: 16000, samples: 1280, bytes: 4 + 4 + 640 + 16 } as const;
+/**
+ * Voice chat. The sound itself goes to the room as binary messages, sealed so that only the callers'
+ * browsers can open it (see `src/lib/voice.ts`). The room passes it on with the sender's `sid` in front.
+ */
+export type VoiceMsg =
+  /** Asks who is in the call, and to be told of changes. */
+  | { go: 'look' }
+  /** `key` is a public key made for this call alone. */
+  | { go: 'join'; key: string }
+  | { go: 'leave' }
+  | { go: 'mute'; on: boolean }
+  /** Hands the key to one's own sound to someone in the call, wrapped so that only they can open it. `to` is their `sid`. */
+  | { go: 'key'; to: string; wrap: string };
+/** Someone in the call. `sid` is new each time they join, so that late messages can't reach the wrong call. */
+export type Caller = { id: string; sid: string; name: string; muted: boolean; key: string };
+export type VoiceNews =
+  /** `open` is whether the host allows voice here. Callers are in the order they joined. */
+  | { go: 'state'; open: boolean; calls: Caller[] }
+  | { go: 'joined'; sid: string }
+  /** They can't join, or can't stay. */
+  | { go: 'refused'; why: string }
+  | { go: 'key'; from: string; wrap: string };
 
 /** Photos are encrypted between browsers (see `src/lib/seal.ts`). The room sees public keys and sealed data, never a picture. */
 export type PhotoMsg =
@@ -126,6 +155,7 @@ export type ServerMsg =
   | { t: 'unmatch'; id: number }
   | ({ t: 'hall' } & HallState)
   | ({ t: 'shop' } & ShopState)
+  | ({ t: 'voice' } & VoiceNews)
   | { t: 'photo'; go: 'keys'; keys: Record<string, string> }
   | { t: 'photo'; go: 'shared'; from: string; name: string; key: string; salt: string; iv: string; data: string; wrap: string }
   /** How many people it went to, or -1 for too many photos at once. */

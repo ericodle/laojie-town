@@ -22,6 +22,8 @@ export type Place = {
   portals: Portal[];
   spawn: { x: number; y: number };
   light: Light;
+  /** People inside are offered a voice chat. Buildings only. */
+  voice: boolean;
 };
 
 /** JSON form stored in Supabase. */
@@ -48,7 +50,7 @@ function decode(v: unknown, length: number, max: number): Uint8Array {
 export function emptyPlace(w: number, h: number, tile = 0): Place {
   return {
     w, h, ground: new Uint8Array(w * h).fill(tile), walk: new Uint8Array(w * h),
-    props: [], portals: [], spawn: { x: Math.floor(w / 2), y: Math.floor(h / 2) }, light: 'clock',
+    props: [], portals: [], spawn: { x: Math.floor(w / 2), y: Math.floor(h / 2) }, light: 'clock', voice: false,
   };
 }
 
@@ -89,7 +91,7 @@ export function readPlace(raw: unknown): Place {
   return {
     w, h, ground: decode(src.ground, w * h, TILES.length - 1), walk: decode(src.walk, w * h, 2), props, portals,
     spawn: { x: int(spawn.x, 0, w - 1, w >> 1), y: int(spawn.y, 0, h - 1, h >> 1) },
-    light: oneOf(src.light, LIGHTS, 'clock'),
+    light: oneOf(src.light, LIGHTS, 'clock'), voice: src.voice === true,
   };
 }
 
@@ -99,7 +101,7 @@ export function resizePlace(p: Place, w: number, h: number): Place {
     next.ground[y * w + x] = p.ground[y * p.w + x];
     next.walk[y * w + x] = p.walk[y * p.w + x];
   }
-  return readPlace({ ...packPlace(next), light: p.light, spawn: p.spawn,
+  return readPlace({ ...packPlace(next), light: p.light, voice: p.voice, spawn: p.spawn,
     props: p.props.filter((o) => o.x < w * TILE && o.y - 1 < h * TILE),
     portals: p.portals.filter((o) => o.x < w && o.y < h) });
 }

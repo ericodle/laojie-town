@@ -20,6 +20,8 @@ export const town = {
   supabasePublishableKey: process.env.TOWN_SUPABASE_KEY ?? 'YOUR-PUBLISHABLE-KEY',
   /** The one person in charge: the email you sign in with. Applied by `npm run deploy`. */
   host: process.env.TOWN_HOST ?? 'you@example.com',
+  /** Hours of ordinary talk a day, across the whole town, before voice chat stops until 00:00 UTC. 12 is a little under half of what the free plan allows for everything. */
+  voiceHours: 12,
   /** Most people allowed in one place at a time. Hosts can always get in. */
   maxPlayers: 60,
 };

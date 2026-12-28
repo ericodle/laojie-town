@@ -423,6 +423,7 @@ export function Builder({ doc, places, onSaved, onClose }: { doc: PlaceDoc; plac
             <label>Name<input maxLength={40} value={info.name} onInput={(e) => setInfo({ ...info, name: e.currentTarget.value })} /></label>
             <label>Description<textarea maxLength={200} rows={3} value={info.description} onInput={(e) => setInfo({ ...info, description: e.currentTarget.value })} /></label>
             <Toggle label="Open to visitors" value={info.published} onChange={(published) => setInfo({ ...info, published })} />
+            {doc.street && <Toggle label="Voice chat, for up to 5 people" value={place.current.voice} onChange={(voice) => { mark(); place.current.voice = voice; refresh(); }} />}
             <label>Light<select value={place.current.light} onChange={(e) => { mark(); place.current.light = e.currentTarget.value as Place['light']; refresh(); }}>{LIGHTS.map((l) => <option key={l} value={l}>{l === 'clock' ? 'Follows Taiwan time' : `Always ${l}`}</option>)}</select></label>
             <div class="fields"><label>Width<input type="number" min={SIZE.min} max={SIZE.max} value={dims.w} onInput={(e) => setDims({ ...dims, w: e.currentTarget.value })} /></label><label>Height<input type="number" min={SIZE.min} max={SIZE.max} value={dims.h} onInput={(e) => setDims({ ...dims, h: e.currentTarget.value })} /></label><button onClick={resize}>Resize</button></div>
           </div>}

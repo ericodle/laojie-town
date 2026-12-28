@@ -344,6 +344,17 @@ textarea.code { font: 16px/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospa
 @media (hover: none) { .bench .keys { display: none; } }
 .picks .ticks { margin-left: 22px; }
 
+/* Voice chat */
+.call, .call-again { position: absolute; top: calc(66px + env(safe-area-inset-top)); left: calc(13px + env(safe-area-inset-left)); }
+.call { width: max-content; max-width: min(260px, calc(100% - 26px)); display: grid; gap: 6px; padding: 10px 12px; background: var(--paper); box-shadow: 0 0 0 3px var(--ink); }
+.call li { overflow-wrap: anywhere; font-size: .92rem; }
+.call .talking { font-weight: 700; color: var(--jade); }
+.call .live::before, .mic-on:not(.muted)::before { content: ''; display: inline-block; width: 10px; height: 10px; margin-right: 7px; border-radius: 50%; background: #e0362c; }
+.call-again { margin: 0; }
+/* Stays in sight over panels, so that nobody forgets the microphone is on. */
+.mic-on { position: absolute; z-index: 25; top: calc(9px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); margin: 0; white-space: nowrap; }
+.challenge > .hint { max-width: 300px; text-align: center; }
+
 /* A newer version is out. It sits over everything, but small enough to play around. */
 .update { position: fixed; z-index: 35; top: calc(66px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100% - 24px); display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 10px; padding: 8px 12px; background: var(--gold); box-shadow: 0 0 0 3px var(--ink); }
 @media (max-width: 480px) { .update b { flex: 1 0 100%; text-align: center; } }
