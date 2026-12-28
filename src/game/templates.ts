@@ -199,7 +199,7 @@ export const THEMES: readonly { id: string; name: string; description: string; m
 /** Ready-made buildings to add to a street. `back` names the door that leads out. */
 export const BUILDINGS: readonly { id: string; name: string; description: string; make: (street: string, back: string) => Place }[] = [
   { id: 'empty', name: 'Empty room', description: 'Bare floorboards. Furnish it however you like.', make: () => emptyPlace(20, 16, tileIndex('plank')) },
-  { id: 'teahouse', name: 'Teahouse', description: 'Tea, tatami, and a table for chess and xiangqi.', make: teahouseInterior },
+  { id: 'teahouse', name: 'Teahouse', description: 'Tea, tatami, and a table for chess, xiangqi, and gomoku.', make: teahouseInterior },
   { id: 'hall', name: 'Martial hall', description: 'Wooden dummies to train on, and opponents to climb past.', make: martialHall },
   { id: 'shop', name: 'Computer shop', description: 'Coding exercises against the clock, with a leaderboard for each.', make: computerShop },
   { id: 'soymilk', name: 'Soy milk shop', description: 'Breakfast at any hour, with voice chat for up to five people.', make: soyMilkShop },

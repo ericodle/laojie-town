@@ -117,14 +117,15 @@ export type ShopState = {
 
 /** Board games. `n` is how many moves have been made, so a late or repeated message can't play twice. */
 export type BoardMsg =
-  | { go: 'list' }
+  /** `kinds` are the games this page knows. Pages from before gomoku don't say. */
+  | { go: 'list'; kinds?: readonly BoardKind[] }
   | { go: 'new'; kind: BoardKind }
   | { go: 'join' | 'draw' | 'accept' | 'resign'; id: number }
   /** Takes back a game nobody has joined. Closing one under way ends it without a result. */
   | { go: 'cancel' | 'close'; id: number }
   | ({ go: 'move'; id: number; n: number } & Move);
 
-export const GAMES = ['dice', 'fish', 'riddle', 'claw', 'duel', 'xiangqi', 'chess', 'spar', 'code'] as const;
+export const GAMES = ['dice', 'fish', 'riddle', 'claw', 'duel', 'xiangqi', 'chess', 'gomoku', 'spar', 'code'] as const;
 export type GameId = (typeof GAMES)[number];
 /** `best` is the length of the longest catch for fishing, and the level reached for the martial hall. */
 export type Score = { game: GameId; name: string; wins: number; best: number };

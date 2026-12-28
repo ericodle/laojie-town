@@ -1,12 +1,13 @@
 /**
- * The rules of xiangqi and western chess. The room uses them to accept or refuse
+ * The rules of xiangqi, western chess, and gomoku. The room uses them to accept or refuse
  * moves, and the page uses the same ones to show where a piece may go.
  *
  * Boards are strings read row by row from the top, with '.' for an empty point.
- * Side 0 (white or red) moves first, sits at the bottom, and has capital letters.
+ * Side 0 (white, red, or in gomoku black) moves first, sits at the bottom, and has capital letters.
+ * Gomoku stones never move, so a move there has the same `from` and `to`.
  */
 
-export const BOARD_KINDS = ['xiangqi', 'chess'] as const;
+export const BOARD_KINDS = ['xiangqi', 'chess', 'gomoku'] as const;
 export type BoardKind = (typeof BOARD_KINDS)[number];
 export type Side = 0 | 1;
 export const PROMOTIONS = ['q', 'r', 'b', 'n'] as const;
@@ -24,13 +25,15 @@ export type Match = {
   end: Ending | null; at: number;
 };
 
-export const BOARD_SIZE: Record<BoardKind, { w: number; h: number }> = { xiangqi: { w: 9, h: 10 }, chess: { w: 8, h: 8 } };
+export const BOARD_SIZE: Record<BoardKind, { w: number; h: number }> = { xiangqi: { w: 9, h: 10 }, chess: { w: 8, h: 8 }, gomoku: { w: 15, h: 15 } };
+export const POINTS = Math.max(...Object.values(BOARD_SIZE).map(({ w, h }) => w * h));
 export const sideOf = (piece: string): Side | -1 => (piece === '.' ? -1 : piece < 'a' ? 0 : 1);
 const other = (s: Side): Side => (s ? 0 : 1);
 
 const START: Record<BoardKind, string> = {
   chess: 'rnbqkbnrpppppppp' + '.'.repeat(32) + 'PPPPPPPPRNBQKBNR',
   xiangqi: 'rnbakabnr' + '.........' + '.c.....c.' + 'p.p.p.p.p' + '.'.repeat(18) + 'P.P.P.P.P' + '.C.....C.' + '.........' + 'RNBAKABNR',
+  gomoku: '.'.repeat(225),
 };
 export const opening = (kind: BoardKind): Position => ({ cells: START[kind], turn: 0, castle: kind === 'chess' ? 'KQkq' : '', ep: -1, clock: 0 });
 
@@ -75,7 +78,21 @@ function generalAttacked(b: readonly string[], sq: number, by: Side): boolean {
   });
 }
 
+/** The line of five or more through a stone, or nothing. */
+export function fiveThrough(cells: string, at: number): number[] {
+  const { w, h } = BOARD_SIZE.gomoku, b = cells.split(''), get = reader(b, w, h), stone = b[at], r = Math.floor(at / w), c = at % w;
+  if (sideOf(stone) < 0) return [];
+  for (const [y, x] of [[0, 1], [1, 0], [1, 1], [1, -1]]) {
+    let a = 0, z = 0;
+    while (get(r + y * (a - 1), c + x * (a - 1)) === stone) a--;
+    while (get(r + y * (z + 1), c + x * (z + 1)) === stone) z++;
+    if (z - a >= 4) return Array.from({ length: z - a + 1 }, (_, i) => (r + y * (a + i)) * w + c + x * (a + i));
+  }
+  return [];
+}
+
 export function inCheck(kind: BoardKind, cells: string | readonly string[], side: Side): boolean {
+  if (kind === 'gomoku') return false;
   const b = typeof cells === 'string' ? cells.split('') : cells;
   const king = b.indexOf(side ? 'k' : 'K');
   return kind === 'chess' ? attacked(b, king, other(side)) : generalAttacked(b, king, other(side));
@@ -159,6 +176,7 @@ function put(kind: BoardKind, p: Position, b: string[], m: Move): void {
 
 export function legalMoves(kind: BoardKind, p: Position): Move[] {
   const b = p.cells.split('');
+  if (kind === 'gomoku') return b.flatMap((s, i) => (s === '.' ? [{ from: i, to: i }] : []));
   return reach(kind, p, b).filter((m) => {
     const next = b.slice();
     put(kind, p, next, m);
@@ -201,6 +219,11 @@ export const begin = (kind: BoardKind): Progress => { const position = opening(k
 /** Plays a move, or returns null if the rules don't allow it. */
 export function playMove(kind: BoardKind, g: Progress, m: Move): (Progress & { end: Ending | null }) | null {
   if (!legalMoves(kind, g.position).some((o) => o.from === m.from && o.to === m.to && o.promo === m.promo)) return null;
+  if (kind === 'gomoku') {
+    const { cells, turn } = g.position, next = cells.slice(0, m.to) + (turn ? 's' : 'S') + cells.slice(m.to + 1);
+    const end: Ending | null = fiveThrough(next, m.to).length ? { winner: turn, why: 'getting five in a row' } : next.includes('.') ? null : { winner: -1, why: 'the board is full' };
+    return { position: { ...g.position, cells: next, turn: other(turn) }, seen: [], end };
+  }
   const mover = g.position.turn, position = advance(kind, g.position, m), key = keyOf(kind, position);
   const seen = position.clock ? [...g.seen, key] : [key];
   const done = (winner: Side | -1, why: string) => ({ position, seen, end: { winner, why } });

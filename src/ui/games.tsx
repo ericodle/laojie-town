@@ -16,6 +16,7 @@ const GUIDE: Record<GameId, { name: string; how: string; unit: string }> = {
   duel: { name: '✊ Rock, paper, scissors', how: 'Tap someone and choose your hand. They choose without seeing yours.', unit: 'won' },
   xiangqi: { name: '🐘 Xiangqi', how: 'At a chess table. Take as long as you like over each move, and come back to it any day. The winner gets a revolver with six bullets, or a full one if they have it already.', unit: 'won' },
   chess: { name: '♞ Western chess', how: 'At the same tables, with the same patience and the same prize.', unit: 'won' },
+  gomoku: { name: '⚫ Gomoku', how: 'At the same tables. Take turns placing stones; the first to get five in a row wins, and the prize is the same.', unit: 'won' },
   spar: { name: '🥋 Martial hall', how: 'At a wooden dummy. Read what’s coming, pick a technique, and time it. The dice and your training do the rest.', unit: 'won' },
   code: { name: '💾 Computer shop', how: 'At any computer in the shop. Solve a short JavaScript exercise against the clock. Each exercise has its own leaderboard there.', unit: 'solved' },
 };

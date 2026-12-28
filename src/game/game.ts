@@ -151,7 +151,7 @@ export class Game {
     if (!gun?.out || this.#paused || me.down) return false;
     if (again || now - (this.#fired ?? -Infinity) < GUN.gap) return true;
     if (this.#line || me.act || (me.spot && !isRide(me.spot))) { this.#on.game({ t: 'note', text: 'Your hands are full right now.' }); return true; }
-    if (!gun.rounds) { this.#on.game({ t: 'note', text: 'Click! It’s empty. Win a game of chess or xiangqi to fill it.' }); return true; }
+    if (!gun.rounds) { this.#on.game({ t: 'note', text: 'Click! It’s empty. Win a board game to fill it.' }); return true; }
     const [ax, ay] = AHEAD[me.f], [dx, dy] = this.#aim[0] * ax + this.#aim[1] * ay > 0 ? this.#aim : AHEAD[me.f];
     this.#send(me.dx, me.dy, me.f);
     if (this.#net.send({ t: 'shoot', dx, dy })) { this.#fired = now; this.#aiming = now + 3000; }

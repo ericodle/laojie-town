@@ -1,15 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { Px } from '../art/px.ts';
 import { toCanvas } from '../game/sprites.ts';
-import { BOARD_SIZE, canClose, inCheck, isWaitingFor, legalMoves, PROMOTIONS, sideOf, type BoardKind, type Match, type Move, type Side } from '../shared/boards.ts';
+import { BOARD_KINDS, BOARD_SIZE, canClose, fiveThrough, inCheck, isWaitingFor, legalMoves, PROMOTIONS, sideOf, type BoardKind, type Match, type Move, type Side } from '../shared/boards.ts';
 import type { BoardMsg } from '../shared/protocol.ts';
 import { Sheet, Sprite } from './bits.tsx';
 
-const NAMES: Record<BoardKind, string> = { xiangqi: 'Xiangqi', chess: 'Western chess' };
-const SIDES: Record<BoardKind, readonly [string, string]> = { xiangqi: ['Red', 'Black'], chess: ['White', 'Black'] };
+const NAMES: Record<BoardKind, string> = { xiangqi: 'Xiangqi', chess: 'Western chess', gomoku: 'Gomoku' };
+const SIDES: Record<BoardKind, readonly [string, string]> = { xiangqi: ['Red', 'Black'], chess: ['White', 'Black'], gomoku: ['Black', 'White'] };
+/** The color beside each player's name. */
+const INKS: Record<BoardKind, readonly [string, string]> = { xiangqi: ['#b0221c', '#3a2f45'], chess: ['#fffdf7', '#3a2f45'], gomoku: ['#3a2f45', '#fffdf7'] };
 const PIECES: Record<BoardKind, Record<string, string>> = {
   xiangqi: { k: 'general', a: 'advisor', b: 'elephant', n: 'horse', r: 'chariot', c: 'cannon', p: 'soldier' },
   chess: { k: 'king', q: 'queen', b: 'bishop', n: 'knight', r: 'rook', p: 'pawn' },
+  gomoku: { s: 'stone' },
 };
 const HANZI: Record<string, string> = { K: '帥', A: '仕', B: '相', N: '傌', R: '俥', C: '炮', P: '兵', k: '將', a: '士', b: '象', n: '馬', r: '車', c: '砲', p: '卒' };
 
@@ -35,7 +38,7 @@ function chessman(piece: string): HTMLCanvasElement {
   return c;
 }
 
-const Piece = ({ kind, piece }: { kind: BoardKind; piece: string }) => (kind === 'chess'
+const Piece = ({ kind, piece }: { kind: BoardKind; piece: string }) => (kind === 'gomoku' ? <span class={`piece stone ${sideOf(piece) ? 'white' : ''}`} /> : kind === 'chess'
   ? <span class="piece"><Sprite of={chessman(piece)} /></span>
   : <span class={`piece disc ${sideOf(piece) ? '' : 'red'}`} lang="zh-Hant-TW">{HANZI[piece]}</span>);
 
@@ -49,7 +52,18 @@ const Lines = () => {
   return <svg viewBox="0 0 9 10" aria-hidden="true"><path d={d} fill="none" stroke="#7c4f2c" stroke-width=".035" /><text x="2.5" y="5.13" text-anchor="middle" font-size=".5" fill="#7c4f2c">楚河</text><text x="6.5" y="5.13" text-anchor="middle" font-size=".5" fill="#7c4f2c">漢界</text></svg>;
 };
 
-/** Tap a piece to pick it up, then tap where to put it down. */
+/** The lines of a gomoku board, with its five marked points. */
+const Mesh = () => (
+  <svg viewBox="0 0 15 15" aria-hidden="true">
+    <path d={Array.from({ length: 15 }, (_, i) => `M.5 ${i + 0.5}H14.5M${i + 0.5} .5V14.5`).join('')} fill="none" stroke="#7c4f2c" stroke-width=".05" />
+    {[[3, 3], [11, 3], [7, 7], [3, 11], [11, 11]].map(([x, y]) => <circle key={`${x},${y}`} cx={x + 0.5} cy={y + 0.5} r=".13" fill="#7c4f2c" />)}
+  </svg>
+);
+
+/**
+ * Tap a piece to pick it up, then tap where to put it down. In gomoku, the first tap shows
+ * the stone and the second leaves it there, because the points are small on a phone.
+ */
 function Board({ match, side, live, onMove }: { match: Match; side: Side | -1; live: boolean; onMove: (m: Move) => void }) {
   const { kind, position, last } = match, { w, h } = BOARD_SIZE[kind];
   const [held, setHeld] = useState<number | null>(null);
@@ -57,6 +71,7 @@ function Board({ match, side, live, onMove }: { match: Match; side: Side | -1; l
   useEffect(() => { setHeld(null); setChoice(null); }, [match.id, match.moves, live]);
   const moves = useMemo(() => (live ? legalMoves(kind, position) : []), [match.id, match.moves, live]);
   const goals = new Set(moves.filter((m) => m.from === held).map((m) => m.to));
+  const five = kind === 'gomoku' && match.end && last ? fiveThrough(position.cells, last[1]) : [];
   const king = !match.end && inCheck(kind, position.cells, position.turn) ? position.cells.indexOf(position.turn ? 'k' : 'K') : -1;
   const choices = useRef<HTMLDivElement>(null);
   useEffect(() => { choices.current?.scrollIntoView({ block: 'nearest' }); }, [choice]);
@@ -68,18 +83,18 @@ function Board({ match, side, live, onMove }: { match: Match; side: Side | -1; l
       if (m.promo) setChoice({ from: m.from, to: m.to }); else onMove(m);
     } else setHeld(i !== held && moves.some((m) => m.from === i) ? i : null);
   };
-  // Everyone sees their own side at the bottom.
-  const order = Array.from({ length: w * h }, (_, i) => (side === 1 ? w * h - 1 - i : i));
+  // Everyone sees their own side at the bottom. A gomoku board has no sides.
+  const order = Array.from({ length: w * h }, (_, i) => (side === 1 && kind !== 'gomoku' ? w * h - 1 - i : i));
   const where = (i: number) => `${String.fromCharCode(97 + (i % w))}${h - Math.floor(i / w)}`;
   return <>
     <div class={`board ${kind}`}>
-      {kind === 'xiangqi' && <Lines />}
+      {kind === 'xiangqi' && <Lines />}{kind === 'gomoku' && <Mesh />}
       <div class="grid" role="group" aria-label={`${NAMES[kind]} board`} style={{ gridTemplateColumns: `repeat(${w}, 1fr)` }}>
         {order.map((i) => {
           const piece = position.cells[i], s = sideOf(piece), goal = goals.has(i);
-          const name = `${where(i)}${s < 0 ? '' : `, ${SIDES[kind][s as Side].toLowerCase()} ${PIECES[kind][piece.toLowerCase()]}`}${goal ? ', can move here' : ''}`;
-          const look = [kind === 'chess' && (Math.floor(i / w) + i) % 2 && 'dark', last?.includes(i) && 'last', goal && 'goal', goal && s >= 0 && 'full', held === i && 'held', king === i && 'check'].filter(Boolean).join(' ');
-          return <button key={i} class={look} aria-disabled={!live} aria-label={name} aria-pressed={held === i ? true : undefined} data-at={where(i)} onClick={() => tap(i)}>{s >= 0 && <Piece kind={kind} piece={piece} />}</button>;
+          const name = `${where(i)}${s < 0 ? '' : `, ${SIDES[kind][s as Side].toLowerCase()} ${PIECES[kind][piece.toLowerCase()]}`}${!goal ? '' : kind === 'gomoku' ? ', press again to place your stone' : ', can move here'}`;
+          const look = [kind === 'chess' && (Math.floor(i / w) + i) % 2 && 'dark', last?.includes(i) && 'last', goal && 'goal', goal && s >= 0 && 'full', held === i && 'held', king === i && 'check', five.includes(i) && 'five'].filter(Boolean).join(' ');
+          return <button key={i} class={look} aria-disabled={!live} aria-label={name} aria-pressed={held === i ? true : undefined} data-at={where(i)} onClick={() => tap(i)}>{s >= 0 ? <Piece kind={kind} piece={piece} /> : goal && kind === 'gomoku' && <Piece kind={kind} piece={position.turn ? 's' : 'S'} />}</button>;
         })}
       </div>
     </div>
@@ -103,8 +118,8 @@ function Table({ match, me, host, ready, send, onBack }: { match: Match; me: str
   const mine = isWaitingFor(match, me), open = match.seats.includes(null), playing = side >= 0 && !open && !match.end;
   const { turn } = match.position;
   const status = match.end ? outcome(match, me) : open ? 'Waiting for someone to join. You can leave; the game will still be here.'
-    : `${inCheck(match.kind, match.position.cells, turn) ? 'Check! ' : ''}${mine ? 'Your move. Take all the time you need.' : `${match.seats[turn]!.name} is thinking.${side >= 0 ? ' You can leave and come back any day.' : ''}`}`;
-  const Player = ({ s }: { s: Side }) => <p class="player"><i style={{ background: s ? '#3a2f45' : match.kind === 'chess' ? '#fffdf7' : '#b0221c' }} />{match.seats[s]?.name ?? 'Empty seat'} <small>{SIDES[match.kind][s]}</small>{!match.end && !open && turn === s && <span class="tag">To move</span>}</p>;
+    : `${inCheck(match.kind, match.position.cells, turn) ? 'Check! ' : ''}${mine ? `Your move. ${match.kind === 'gomoku' ? 'Tap a point, then tap it again to place your stone.' : 'Take all the time you need.'}` : `${match.seats[turn]!.name} is thinking.${side >= 0 ? ' You can leave and come back any day.' : ''}`}`;
+  const Player = ({ s }: { s: Side }) => <p class="player"><i style={{ background: INKS[match.kind][s] }} />{match.seats[s]?.name ?? 'Empty seat'} <small>{SIDES[match.kind][s]}</small>{!match.end && !open && turn === s && <span class="tag">To move</span>}</p>;
   const near: Side = side === 1 ? 1 : 0;
   return <>
     <Player s={near ? 0 : 1} />
@@ -136,9 +151,9 @@ export function Boards({ matches, me, host, ready, send, onClose }: { matches: M
     ['Finished', matches.filter((m) => m.end).reverse()],
   ];
   return (
-    <Sheet view="list" title="Chess and xiangqi" onClose={onClose}>
+    <Sheet view="list" title="Board games" onClose={onClose}>
       <p class="hint">There’s no clock. Play together at the table, or make a move whenever you drop by. Games are kept right here.</p>
-      <div class="row">{(['xiangqi', 'chess'] as const).map((kind) => <button key={kind} class="primary" disabled={!ready} onClick={() => send({ go: 'new', kind })}>New {kind === 'chess' ? 'western chess' : 'xiangqi'} game</button>)}</div>
+      <div class="row">{BOARD_KINDS.map((kind) => <button key={kind} class="primary" disabled={!ready} onClick={() => send({ go: 'new', kind })}>New {NAMES[kind].toLowerCase()} game</button>)}</div>
       {groups.map(([title, list]) => list.length > 0 && <section key={title} aria-label={title}>
         <h3>{title}</h3>
         <ul class="list matches">{list.map((m) => (

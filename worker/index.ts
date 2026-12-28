@@ -1,7 +1,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { dict, int, text, uuid } from '../src/shared/clean.ts';
 import { beats, biteAfter, fillClaw, grab, HANDS, HOOKED_MS, LAG_MS, landFish, RIDDLE_MS, RIDDLES, solves, throwDice, chance, type Toy } from './games.ts';
-import { begin, BOARD_KINDS, canClose, isWaitingFor, playMove, PROMOTIONS, type Match, type Seated, type Side } from '../src/shared/boards.ts';
+import { begin, BOARD_KINDS, POINTS, type BoardKind, canClose, isWaitingFor, playMove, PROMOTIONS, type Match, type Seated, type Side } from '../src/shared/boards.ts';
 import { HALL_TABLE, visitHall } from './hall.ts';
 import { dropEngine, loadEngine } from './engine.ts';
 import { isAway, onTheRecord, SHOP_TABLES, visitShop, type Sitting } from './shop.ts';
@@ -174,7 +174,7 @@ async function enter(request: Request, env: Env, ctx: ExecutionContext, url: URL
 type Stored = { match: Match; seen: string[] };
 
 /** What a connection remembers while the room sleeps. */
-type Kept = Player & { boards?: boolean; /** Their public key, for sealing photos to. */ key?: string; /** Their allowance of photos, which has to outlast the room's naps. */ shares?: Bucket; /** Their page knows about voice chat. */ hears?: boolean; voice?: Voice;
+type Kept = Player & { /** The board games their page knows. */ boards?: BoardKind[]; /** Their public key, for sealing photos to. */ key?: string; /** Their allowance of photos, which has to outlast the room's naps. */ shares?: Bucket; /** Their page knows about voice chat. */ hears?: boolean; voice?: Voice;
   /** This place is a street, where revolvers work. */ out?: boolean; busy?: boolean; /** When they last said where they were. */ moved?: number; /** When they get up again after being shot. */ dead?: number };
 
 /** Someone's place in the call. It is only held for them until they are `in`. */
@@ -613,9 +613,17 @@ export class Room extends DurableObject<Env> {
   /** Board games wait on disk between moves, for as long as the players like. */
   #board(ws: WebSocket, me: Player, msg: Record<string, unknown>): void {
     const sql = this.ctx.storage.sql, note = (text: string) => this.#send(ws, { t: 'note', text });
-    // Only pages that have asked hear about board games: older ones would mistake the news for something else.
-    if (msg.go === 'list') ws.serializeAttachment({ ...me, boards: true } satisfies Kept);
-    if (msg.go === 'list') return this.#send(ws, { t: 'matches', list: sql.exec<{ data: string }>('SELECT data FROM matches ORDER BY id').toArray().map((r) => (JSON.parse(r.data) as Stored).match) });
+    if (msg.go === 'list') {
+      // Pages only hear about the games they know. Older ones can't draw the rest.
+      const kinds = Array.isArray(msg.kinds) ? BOARD_KINDS.filter((k) => (msg.kinds as unknown[]).includes(k)) : (['xiangqi', 'chess'] satisfies BoardKind[]);
+      ws.serializeAttachment({ ...me, boards: kinds } satisfies Kept);
+      const all = sql.exec<{ data: string }>('SELECT data FROM matches ORDER BY id').toArray().map((r) => (JSON.parse(r.data) as Stored).match);
+      this.#send(ws, { t: 'matches', list: all.filter((m) => kinds.includes(m.kind)) });
+      // Their home screen may have promised them a game that this page can't show.
+      const hidden = all.find((m) => !m.end && !kinds.includes(m.kind) && m.seats.some((p) => p?.id === me.id));
+      if (hidden) note(`You have a ${hidden.kind} game here. Reload the app to see it.`);
+      return;
+    }
 
     const self: Seated = { id: me.id, name: me.name };
     // Checked both when starting and when joining.
@@ -650,7 +658,7 @@ export class Room extends DurableObject<Env> {
     if (empty >= 0) {
       if (msg.go !== 'cancel' || (side < 0 && !me.host)) return;
       sql.exec('DELETE FROM matches WHERE id = ?', id);
-      return this.#broadcast({ t: 'unmatch', id }, undefined, true);
+      return this.#broadcast({ t: 'unmatch', id }, undefined, 'any');
     }
     if (msg.go === 'cancel') return note('Someone has just joined, so the game is on.');
     if (msg.go === 'close') {
@@ -669,7 +677,7 @@ export class Room extends DurableObject<Env> {
       match.end = { winner: -1, why: 'agreement' };
     } else if (msg.go === 'move') {
       if (match.position.turn !== side || msg.n !== match.moves) return;
-      const from = int(msg.from, 0, 89, -1), to = int(msg.to, 0, 89, -1), promo = PROMOTIONS.find((p) => p === msg.promo);
+      const from = int(msg.from, 0, POINTS - 1, -1), to = int(msg.to, 0, POINTS - 1, -1), promo = PROMOTIONS.find((p) => p === msg.promo);
       const next = playMove(match.kind, { position: match.position, seen: game.seen }, promo ? { from, to, promo } : { from, to });
       if (!next) return note('That move isn’t allowed.');
       game.seen = next.seen;
@@ -679,7 +687,7 @@ export class Room extends DurableObject<Env> {
     this.#keep(game, me.id);
     // Games given up before they began aren't news, and don't count.
     if (!match.end || match.moves < 3) return;
-    const { winner, why } = match.end, name = match.kind === 'chess' ? 'chess' : 'xiangqi';
+    const { winner, why } = match.end, name = match.kind;
     const [first, second] = winner === 1 ? [match.seats[1]!, match.seats[0]!] : [match.seats[0]!, match.seats[1]!];
     if (winner >= 0) { this.#score(first, match.kind); this.ctx.waitUntil(this.#award(first.id)); }
     this.#tell(first, match.kind, winner < 0 ? '🤝' : '🏆', winner < 0 ? `and ${second.name} drew at ${name}: ${why}.` : `beat ${second.name} at ${name} by ${why}.`);
@@ -784,9 +792,9 @@ export class Room extends DurableObject<Env> {
     const sql = this.ctx.storage.sql, { match } = game;
     match.at = Date.now();
     sql.exec('UPDATE matches SET a = ?, b = ?, over = ?, data = ? WHERE id = ?', match.seats[0]?.id ?? null, match.seats[1]?.id ?? null, match.end ? match.at : 0, JSON.stringify(match.end ? { match, seen: [] } : game), match.id);
-    this.#broadcast({ t: 'match', match, by }, undefined, true);
+    this.#broadcast({ t: 'match', match, by }, undefined, match.kind);
     if (!match.end) return;
-    for (const { id } of sql.exec<{ id: number }>('DELETE FROM matches WHERE over > 0 AND id NOT IN (SELECT id FROM matches WHERE over > 0 ORDER BY over DESC, id = ? DESC, id DESC LIMIT ?) RETURNING id', match.id, MATCHES.finished).toArray()) this.#broadcast({ t: 'unmatch', id }, undefined, true);
+    for (const { id } of sql.exec<{ id: number }>('DELETE FROM matches WHERE over > 0 AND id NOT IN (SELECT id FROM matches WHERE over > 0 ORDER BY over DESC, id = ? DESC, id DESC LIMIT ?) RETURNING id', match.id, MATCHES.finished).toArray()) this.#broadcast({ t: 'unmatch', id }, undefined, 'any');
   }
 
   /** Time is up for the riddle. */
@@ -912,12 +920,15 @@ export class Room extends DurableObject<Env> {
     try { ws.send(JSON.stringify(msg)); } catch { /* The socket closed first; webSocketClose cleans up. */ }
   }
 
-  /** `boards` limits it to pages that follow the board games. */
-  #broadcast(msg: ServerMsg, except?: string, boards = false): void {
+  /** `game` limits it to pages that know that board game, or any at all. */
+  #broadcast(msg: ServerMsg, except?: string, game?: BoardKind | 'any'): void {
     const data = JSON.stringify(msg);
     for (const ws of this.ctx.getWebSockets()) {
       if (except && this.ctx.getTags(ws)[0] === except) continue;
-      if (boards && !(ws.deserializeAttachment() as Kept | null)?.boards) continue;
+      if (game) {
+        const known = (ws.deserializeAttachment() as Kept | null)?.boards;
+        if (!known || (game !== 'any' && !known.includes(game))) continue;
+      }
       try { ws.send(data); } catch { /* As above. */ }
     }
   }

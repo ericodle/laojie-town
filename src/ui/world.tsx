@@ -6,7 +6,7 @@ import * as api from '../lib/api.ts';
 import type { PlaceDoc, PlaceInfo, Profile, SavedGesture } from '../lib/api.ts';
 import { reload } from '../lib/reload.ts';
 import { remember, remembered } from '../lib/store.ts';
-import { isWaitingFor, type Match } from '../shared/boards.ts';
+import { BOARD_KINDS, isWaitingFor, type Match } from '../shared/boards.ts';
 import { BUILTIN_GESTURES, REST } from '../shared/gesture.ts';
 import { MAX_CHAT, type ChatLine, type HallState, type Score, type ShopState } from '../shared/protocol.ts';
 import { Problem, Sheet, Sprite, useTask } from './bits.tsx';
@@ -155,7 +155,7 @@ export function World({ profile, start: door, onProfile, onHome }: { profile: Pr
         setStatus({ s, reason });
         voice.line(s);
         // Games may have moved on while we were away.
-        if (s === 'open') { game.current?.play({ t: 'board', go: 'list' }); void photos.connected(); }
+        if (s === 'open') { game.current?.play({ t: 'board', go: 'list', kinds: BOARD_KINDS }); void photos.connected(); }
         if (s === 'retrying') missed = true;
         else if (s === 'open' && missed) { missed = false; refresh(); }
       },
@@ -280,7 +280,7 @@ export function World({ profile, start: door, onProfile, onHome }: { profile: Pr
           <button onClick={onHome}>Home screen</button>
           <button onClick={() => setPanel('places')}>Streets</button>
           <button onClick={() => { setScores(null); game.current?.play({ t: 'scores' }); setPanel('games'); }}>Games and scores</button>
-          {(matches.length > 0 || here?.place.props.some((o) => o.k === 'chesstable')) && <button onClick={() => setPanel('boards')}>Chess and xiangqi</button>}
+          {(matches.length > 0 || here?.place.props.some((o) => o.k === 'chesstable')) && <button onClick={() => setPanel('boards')}>Board games</button>}
           <button onClick={() => setPanel('wardrobe')}>Your character</button>
           <button onClick={() => setPanel('studio')}>Gesture studio</button>
           {profile.host && here && <button onClick={() => { close(); void api.loadPlace(here.id).then((d) => d && setEditing(d), (e) => say(api.problem(e))); }}>Edit this place</button>}

@@ -5,7 +5,7 @@ A small pixel-art town to wander with friends and family, modeled on Taiwan's ol
 - **Places:** hosts build streets, shops, and rooms in the browser and join them with portals. Edits appear live for whoever is there.
 - **Characters:** layered hair, faces, clothes, hats, bags, and things to hold, in any color, plus shirt art you draw yourself.
 - **Gestures:** pose a figure by dragging its joints, string poses into an animation, and share it with the town.
-- **Things to do:** ride scooters and bicycles, sit at a table, sip tea, pet the cats, play the claw machine, play chess, train in the martial hall, race to write JavaScript in the computer shop, beat the drum, or sneak around on tiptoe.
+- **Things to do:** ride scooters and bicycles, sit at a table, sip tea, pet the cats, play the claw machine, play chess or gomoku, train in the martial hall, race to write JavaScript in the computer shop, beat the drum, or sneak around on tiptoe.
 - **Chat:** speech bubbles and history per place, with delete, mute, kick, and ban.
 - **Voice chat:** up to five people can talk in the soy milk shop, or any building the host chooses.
 - **App:** installs from the browser on desktop, Android, and iPhone. Built for browsers from about 2021 on (Chrome 96, Safari 15, Firefox 95).
@@ -91,11 +91,11 @@ Every street comes with things to do. Rules and scores live under **☰ → Game
 - **Lantern riddles** at any sign board, answered in the chat
 - **Claw machine**
 - **Rock, paper, scissors**: tap someone and choose your hand
-- **Xiangqi (象棋) and western chess** at a chess table
+- **Xiangqi (象棋), western chess, and gomoku (五子棋)** at a chess table
 - **Martial hall (武館)**: train a fighter and climb past ten opponents, at any wooden dummy
 - **Computer shop (光華電腦)**: solve short JavaScript exercises against the clock, at any computer desk
 
-Board games have no clock. Sit down together, or make a move whenever you drop by: the game waits on the server, and the home screen says when it's your turn. Anyone can watch. Each person can have six games going in a place, and the last 20 finished ones stay on view. If someone never comes back, whoever is waiting can close the game without a result after 14 days, and the host can at any time.
+Board games have no clock. Sit down together, or make a move whenever you drop by: the game waits on the server, and the home screen says when it's your turn. Anyone can watch. Each person can have six games going in a place, and the last 20 finished ones stay on view. If someone never comes back, whoever is waiting can close the game without a result after 14 days, and the host can at any time. In gomoku, five or more in a row wins, and black goes first with no restrictions.
 
 In the martial hall, you see what your opponent is about to do, choose a technique, and stop a moving marker to time it; then you time your block. A twenty-sided die decides each blow, with your timing and your fighter's strength, agility, vitality, and spirit added in. Winning earns experience, and each level brings points to spend and new techniques. Stronger opponents have more tricks, and their markers are harder to catch: some surge, some glide, and a feint moves the target. You can also fight the shadows of everyone else who trains there, whether or not they are around. Fighters belong to the hall they train in.
 
@@ -109,7 +109,7 @@ The server checks every move against the full rules, throws the dice, picks the 
 
 ### The revolver
 
-Whoever wins a game of xiangqi or chess gets a revolver with six bullets. Winning again fills it back up to six. It works on any street in the town, and never inside a building.
+Whoever wins a game of xiangqi, chess, or gomoku gets a revolver with six bullets. Winning again fills it back up to six. It works on any street in the town, and never inside a building.
 
 - **Shooting:** face someone and press Space, or tap **Shoot**. Each shot goes somewhere inside a cone, so it's easy to miss from a distance, and bullets are slow enough to sidestep. Trees, stalls, buildings, and other solid scenery stop them.
 - **Being shot:** the victim spends 60 seconds with a dancing devil, then gets up in the same spot and can't be hurt for five seconds. Firing ends that protection early. Leaving, reloading, or changing streets doesn't shorten the wait.

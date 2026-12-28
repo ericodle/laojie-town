@@ -577,7 +577,7 @@ try {
   await host.getByRole('button', { name: /^Play at / }).click();
   await host.getByText('It’s your move in a game here.').waitFor();
   await host.getByRole('button', { name: 'Menu' }).click();
-  await host.getByRole('button', { name: 'Chess and xiangqi' }).click();
+  await host.getByRole('button', { name: 'Board games' }).click();
   await host.getByText('Your move. Take all the time you need.').waitFor();
   const again = await ming.enter(parlor);
   again.send({ t: 'board', go: 'list' });
@@ -632,10 +632,10 @@ try {
   await host.getByRole('region', { name: 'Finished' }).waitFor();
   await host.waitForTimeout(300);
   await shot(host, '43-games');
-  await host.getByRole('button', { name: 'Close Chess and xiangqi' }).click();
+  await host.getByRole('button', { name: 'Close Board games' }).click();
   await host.setViewportSize({ width: 390, height: 844 });
   await host.getByRole('button', { name: 'Menu' }).click();
-  await host.getByRole('button', { name: 'Chess and xiangqi' }).click();
+  await host.getByRole('button', { name: 'Board games' }).click();
   await host.locator('.matches li', { hasText: 'Xiangqi' }).getByRole('button', { name: 'Look' }).click();
   await host.waitForTimeout(300);
   await shot(host, '44-xiangqi-phone');
@@ -645,6 +645,73 @@ try {
   await shot(host, '45-table');
   outsider.ws.close();
   again.ws.close();
+
+  step('gomoku at the same table, on a phone');
+  {
+    const rival = await bot('Lin'), lin = await rival.enter(parlor), elder = await (await bot('Elder')).enter(parlor);
+    lin.send({ t: 'board', go: 'list', kinds: ['xiangqi', 'chess', 'gomoku'] });
+    // A page from before gomoku asks without saying which games it knows.
+    elder.send({ t: 'board', go: 'list' });
+    await elder.wait('the old list', (o) => o.t === 'matches');
+    await host.getByRole('button', { name: 'Menu' }).click();
+    await host.getByRole('button', { name: 'Board games' }).click();
+    await host.setViewportSize({ width: 390, height: 844 });
+    await host.getByRole('button', { name: 'New gomoku game' }).click();
+    const stones = () => lin.got.filter((o) => o.t === 'match' && o.match.kind === 'gomoku').pop()?.match as Match | undefined;
+    await until('the gomoku game', () => Boolean(stones()));
+    const { id } = stones()!;
+    lin.send({ t: 'board', go: 'join', id });
+    await until('the gomoku seat', () => !stones()!.seats.includes(null));
+    const first = stones()!.seats[0]!.id === mei;
+    await host.locator('.matches li', { hasText: 'Gomoku' }).getByRole('button', { name: first ? 'Play' : 'Look', exact: true }).click();
+    const sq = (s: string) => (15 - Number(s.slice(1))) * 15 + s.charCodeAt(0) - 97;
+    // Mei makes a diagonal; Lin has nothing going.
+    const hers = ['g7', 'h8', 'i9', 'k11', 'j10'], theirs = ['b2', 'd2', 'f3', 'h2', 'm4'];
+    const turns = hers.flatMap((p, i) => (first ? [p, theirs[i]] : [theirs[i], p])).slice(0, first ? 9 : 10);
+    for (const [i, p] of turns.entries()) {
+      if (hers.includes(p)) {
+        await host.getByText('Your move. Tap a point').waitFor();
+        const point = host.locator(`.board [data-at="${p}"]`);
+        await point.click();
+        await point.and(host.locator('.held')).waitFor();
+        if (i > 5 && i < 8) { await host.waitForTimeout(300); await shot(host, '55-gomoku-phone'); }
+        assert.equal(stones()!.moves, i, 'one tap only shows the stone');
+        await point.click();
+      } else {
+        // The far corner of the biggest board is a real place, but a taken point is not free.
+        if (i > 1) { const n = lin.got.length, taken = sq(turns[0]); lin.send({ t: 'board', go: 'move', id, n: i, from: taken, to: taken }); await until('the refusal', () => lin.got.slice(n).some((o) => o.t === 'note' && /isn’t allowed/.test(o.text))); }
+        lin.send({ t: 'board', go: 'move', id, n: i, from: sq(p), to: sq(p) });
+      }
+      await until(`stone ${i + 1}`, () => stones()!.moves === i + 1);
+    }
+    assert.deepEqual(stones()!.end, { winner: first ? 0 : 1, why: 'getting five in a row' });
+    await lin.wait('the news', (o) => o.t === 'game' && o.game === 'gomoku' && /^beat Lin at gomoku by getting five in a row/.test(o.text));
+    await host.getByText('You win by getting five in a row.').waitFor();
+    const prize = host.getByRole('button', { name: 'Got it' });
+    await host.waitForTimeout(500);
+    // Her first revolver, unless she won the chess game.
+    assert.equal(await prize.count(), white ? 1 : 0);
+    if (white) await prize.click();
+    assert.equal(await host.locator('.board .five').count(), 5);
+    await shot(host, '56-gomoku-won-phone');
+    await host.setViewportSize({ width: 1280, height: 800 });
+    await host.waitForTimeout(300);
+    await shot(host, '57-gomoku');
+    await host.getByRole('button', { name: 'All games' }).click();
+    await host.waitForTimeout(300);
+    await shot(host, '58-board-games');
+    await host.getByRole('button', { name: 'Close Board games' }).click();
+    assert.equal(elder.got.some((o) => o.t === 'match' && o.match.kind === 'gomoku'), false, 'old pages hear nothing of it');
+    // Unless it's their own game, from another device. Then they are told how to get to it.
+    elder.send({ t: 'board', go: 'new', kind: 'gomoku' });
+    await until('another gomoku game', () => stones()!.id !== id);
+    elder.send({ t: 'board', go: 'list' });
+    await elder.wait('being told to reload', (o) => o.t === 'note' && /gomoku game here. Reload/.test(o.text));
+    elder.send({ t: 'board', go: 'cancel', id: stones()!.id });
+    await lin.wait('it to be taken back', (o) => o.t === 'unmatch' && o.id === stones()!.id);
+    lin.ws.close();
+    elder.ws.close();
+  }
 
   step('the revolver: won at the board, used on the street');
   {
@@ -686,7 +753,7 @@ try {
     const X = 31 * 16 + 8, Y = 18 * 16 + 8;
     await host.evaluate((id) => localStorage.setItem('laojie:place', id), street);
     await stand(X, Y);
-    if (white) { await host.getByRole('dialog', { name: 'You won a revolver' }).waitFor(); await host.waitForTimeout(300); await shot(host, '47-prize'); await host.getByRole('button', { name: 'Got it' }).click(); } else await host.getByText('Your revolver is loaded again: 6 bullets.').waitFor();
+    await host.getByText('Your revolver is loaded again: 6 bullets.').waitFor();
     const at = async (who: typeof ming, x: number, y: number) => { const c = await who.enter(street); c.send({ t: 'busy', on: false }); c.send({ t: 'move', x, y, dx: 0, dy: 0, f: 0 }); return c; };
     const target = await at(tom, X + 34, Y), witness = await at(ada, X - 60, Y + 30);
     await host.getByRole('button', { name: 'Shoot. Bullets left: 6' }).waitFor();

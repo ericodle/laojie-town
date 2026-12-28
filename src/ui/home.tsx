@@ -16,7 +16,7 @@ const WAVE = BUILTIN_GESTURES[0].frames[1].pose;
 
 export function Help() {
   return <>
-    <p class="hint">Walk with WASD or the arrow keys, hold the mouse, or drag a thumb anywhere. Hold Ctrl or Shift, or push your thumb gently, to sneak. Press E or tap the red button to use what’s beside you. Press Enter to chat. Tap someone to see their card. Win at chess or xiangqi and you get a revolver: out on the street, press Space or tap Shoot.</p>
+    <p class="hint">Walk with WASD or the arrow keys, hold the mouse, or drag a thumb anywhere. Hold Ctrl or Shift, or push your thumb gently, to sneak. Press E or tap the red button to use what’s beside you. Press Enter to chat. Tap someone to see their card. Win at chess, xiangqi, or gomoku and you get a revolver: out on the street, press Space or tap Shoot.</p>
     <p class="hint">To install the town as an app, choose “Install” or “Add to Home Screen” in your browser’s menu.</p>
   </>;
 }

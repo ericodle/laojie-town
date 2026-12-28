@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { advance, begin, inCheck, legalMoves, opening, playMove, type BoardKind, type Move, type Position, type Progress } from '../src/shared/boards.ts';
+import { advance, begin, fiveThrough, inCheck, legalMoves, opening, playMove, type BoardKind, type Move, type Position, type Progress } from '../src/shared/boards.ts';
 
 /** Counts every line of play to a depth. Published totals exist, so any slip in the rules shows up. */
 const count = (kind: BoardKind, p: Position, depth: number): number => { const ms = legalMoves(kind, p); return depth === 1 ? ms.length : ms.reduce((n, m) => n + count(kind, advance(kind, p, m), depth - 1), 0); };
@@ -74,5 +74,37 @@ describe('xiangqi', () => {
     play(cycle[0]);
     for (let i = 0; i < 12 && !g!.end; i++) play(cycle[1 + (i % 4)]);
     expect(g!.end).toEqual({ winner: 1, why: 'the rule against endless checks' });
+  });
+});
+
+describe('gomoku', () => {
+  const go = (r: number, c: number) => r * 15 + c;
+  const play = (...points: number[]) => { let g: ReturnType<typeof playMove> = { ...begin('gomoku'), end: null }; for (const p of points) { g = playMove('gomoku', g!, { from: p, to: p }); expect(g, String(p)).not.toBeNull(); } return g!; };
+  /** Black builds `line` while white plays well apart, along the bottom edge. */
+  const black = (...line: number[]) => play(...line.flatMap((p, i) => (i < line.length - 1 ? [p, go(14, i * 2)] : [p])));
+  it('is won by five in a row, in any direction', () => {
+    for (const [y, x] of [[0, 1], [1, 0], [1, 1], [1, -1]]) {
+      const line = [0, 1, 2, 3, 4].map((i) => go(3 + y * i, 7 + x * i));
+      expect(black(...line.slice(0, 4)).end).toBeNull();
+      expect(black(line[0], line[1], line[3], line[4], line[2]).end).toEqual({ winner: 0, why: 'getting five in a row' });
+      expect(fiveThrough(black(...line).position.cells, line[4])).toHaveLength(5);
+    }
+    expect(black(...[0, 1, 2, 4, 5, 3].map((c) => go(3, c))).end?.winner).toBe(0);
+  });
+  it('lets white win too, and does not count around the edge', () => {
+    expect(play(go(0, 0), go(5, 0), go(0, 2), go(5, 1), go(0, 4), go(5, 2), go(0, 6), go(5, 3), go(0, 8), go(5, 4)).end?.winner).toBe(1);
+    expect(black(go(3, 12), go(3, 13), go(3, 14), go(4, 0), go(4, 1)).end).toBeNull();
+  });
+  it('refuses a taken point, and anything that is not one stone', () => {
+    const g = play(go(7, 7));
+    expect(playMove('gomoku', g, { from: go(7, 7), to: go(7, 7) })).toBeNull();
+    expect(playMove('gomoku', g, { from: go(7, 7), to: go(7, 8) })).toBeNull();
+    expect(playMove('gomoku', g, { from: -1, to: -1 })).toBeNull();
+  });
+  it('is a draw when the board fills up', () => {
+    // Pairs of stones, shifted every other row, never make five.
+    const cells = Array.from({ length: 225 }, (_, i) => ((i % 15) + (Math.floor(i / 15) % 2) + 2 * (Math.floor(i / 30) % 2)) % 4 < 2 ? 'S' : 's').join('');
+    const g = playMove('gomoku', { position: { ...opening('gomoku'), cells: `.${cells.slice(1)}` }, seen: [] }, { from: 0, to: 0 });
+    expect(g!.end).toEqual({ winner: -1, why: 'the board is full' });
   });
 });
