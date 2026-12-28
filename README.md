@@ -107,6 +107,18 @@ The Old Street comes with a teahouse, a martial hall, a computer shop, and a soy
 
 The server checks every move against the full rules, throws the dice, picks the catch, and keeps riddle answers and hidden hands to itself. Fishing, the claw machine, and the martial hall test timing, so a script could still time those perfectly. The computer shop keeps the time on the server, refuses pasted code, and doesn't count code that arrives faster than anyone can type, but it can't tell who is typing, or whether they had help.
 
+### The revolver
+
+Whoever wins a game of xiangqi or chess gets a revolver with six bullets. Winning again fills it back up to six. It works on any street in the town, and never inside a building.
+
+- **Shooting:** face someone and press Space, or tap **Shoot**. Each shot goes somewhere inside a cone, so it's easy to miss from a distance, and bullets are slow enough to sidestep. Trees, stalls, buildings, and other solid scenery stop them.
+- **Being shot:** the victim spends 60 seconds with a dancing devil, then gets up in the same spot and can't be hurt for five seconds. Firing ends that protection early. Leaving, reloading, or changing streets doesn't shorten the wait.
+- **Safe moments:** nobody can shoot or be shot while they are at a chess table, a computer, a wooden dummy, or the claw machine, in a voice chat, changing clothes, or editing.
+- **Animals** can't be hurt. Shoot at one and it kills you instead.
+- **Easy bullets:** a game only counts once three moves have been made, but two friends can still take turns resigning to each other for bullets.
+
+The server keeps count of the bullets, picks each shot's direction, and decides who was hit (`worker/armory.ts`, `src/shared/gun.ts`).
+
 ### Photos
 
 The 📷 button shares a photo with everyone in the same place. Each person can open it once, for 10 seconds, within a minute of getting it.

@@ -12,7 +12,7 @@ const FONT = '"PingFang TC", "Noto Sans TC", "Microsoft JhengHei", system-ui, sa
 /** Top-left corner in world pixels, plus how many device pixels each world pixel covers. */
 export type View = { x: number; y: number; scale: number; w: number; h: number };
 /** `z` overrides depth order, for people sitting on scenery. */
-export type Actor = { x: number; y: number; z?: number; seated?: boolean; sprite: HTMLCanvasElement };
+export type Actor = { x: number; y: number; z?: number; seated?: boolean; sprite: HTMLCanvasElement; /** How far they have fallen over: 1 is flat on the ground, to the right, and -1 to the left. */ tip?: number; /** Shining, from 0 to 1. */ glow?: number };
 
 /** 0 is full daylight, 1 deep night. The shared clock follows Taiwan (UTC+8, no daylight saving). */
 export function darkness(light: Light, now = Date.now()): number {
@@ -117,9 +117,29 @@ export class Scene {
       g.globalAlpha = 1;
       g.globalCompositeOperation = 'source-over';
     }
+    for (const a of actors) if (a.glow) {
+      const x = Math.round(a.x), y = Math.round(a.y);
+      g.globalCompositeOperation = 'lighter';
+      g.globalAlpha = Math.min(1, a.glow * 1.6);
+      g.drawImage(glowSprite(34, '#fff0b0'), x - 34, y - 52);
+      g.drawImage(glowSprite(22, '#ffffff'), x - 22, y - 40);
+      // Bright flecks rising out of it.
+      g.fillStyle = '#fffbe0';
+      for (let i = 0; i < 8; i++) { const k = (time / 900 + i * 0.29) % 1; g.globalAlpha = a.glow * (1 - k); g.fillRect(x - 14 + ((i * 11) % 29), Math.round(y - k * 46), 1, 3); }
+      g.globalAlpha = 1;
+      g.globalCompositeOperation = 'source-over';
+    }
   }
 
   #actor(g: CanvasRenderingContext2D, a: Actor): void {
+    if (a.tip) {
+      g.save();
+      g.translate(Math.round(a.x) - Math.round(a.tip * 16), Math.round(a.y) - Math.round(Math.abs(a.tip) * 6));
+      g.rotate((a.tip * Math.PI) / 2);
+      g.drawImage(a.sprite, -ORIGIN.x, -ORIGIN.y + 1);
+      g.restore();
+      return;
+    }
     g.drawImage(a.sprite, Math.round(a.x) - ORIGIN.x, Math.round(a.y) - ORIGIN.y + 1);
   }
 

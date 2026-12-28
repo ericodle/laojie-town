@@ -1,4 +1,4 @@
-import { CHAR_H, CHAR_W, renderCharacter, walkPose } from '../art/character.ts';
+import { CHAR_H, CHAR_W, renderCharacter, renderLostHead, walkPose } from '../art/character.ts';
 import { Px } from '../art/px.ts';
 import { renderProp, renderRider } from '../art/props.ts';
 import type { PropKind } from '../shared/catalog.ts';
@@ -65,6 +65,14 @@ export function seatSprite(look: Look, pose: Pose, facing: number, lift: [number
 
 export function rideSprite(look: Look, kind: 'scooter' | 'bicycle', color: string, pose: Pose, facing: number): HTMLCanvasElement {
   return frames.get(`${lookKey(look)}|${kind}${color}|${facing}|${POSE_KEYS.map((k) => pose[k]).join()}`, () => toCanvas(renderRider(kind, color, look, pose, facing)));
+}
+
+/** Someone who has just lost their head, and the head. */
+export function bodySprite(look: Look, facing: number): HTMLCanvasElement {
+  return frames.get(`${lookKey(look)}|body${facing}`, () => { const { pose, lift } = walkPose({ ...look, held: 'none' }, facing, false, 0); return toCanvas(renderCharacter({ ...look, held: 'none' }, { ...pose, la: 38, ra: 38 }, facing, lift, true)); });
+}
+export function lostHeadSprite(look: Look): HTMLCanvasElement {
+  return frames.get(`${lookKey(look)}|head`, () => toCanvas(renderLostHead(look)));
 }
 
 const holding = new WeakMap<Look, Map<string, Look>>();

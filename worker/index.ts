@@ -6,12 +6,16 @@ import { HALL_TABLE, visitHall } from './hall.ts';
 import { dropEngine, loadEngine } from './engine.ts';
 import { isAway, onTheRecord, SHOP_TABLES, visitShop, type Sitting } from './shop.ts';
 import { cleanGesture } from '../src/shared/gesture.ts';
-import { isHeld, isRide, parseSpot } from '../src/shared/interact.ts';
+import { bulletMask, flight, GUN, struck } from '../src/shared/gun.ts';
+import { findProp, isHeld, isRide, pace, parseSpot, seatAt } from '../src/shared/interact.ts';
 import { cleanLook } from '../src/shared/look.ts';
-import { SIZE } from '../src/shared/place.ts';
+import { buildMask, readPlace, SIZE, SNEAK, walk, type Mask, type Place, type Prop } from '../src/shared/place.ts';
 import { TILE } from '../src/shared/catalog.ts';
 import { CLOSE, HISTORY, MAX_CHAT, PHOTO, PING, PONG, GAMES, type Admission, type ChatLine, type GameId, type Score, type Caller, type Player, type ServerMsg, MAX_CALL, SOUND } from '../src/shared/protocol.ts';
+import type { Down, Prize } from './armory.ts';
 import { affords, Credit } from './budget.ts';
+
+export { Armory } from './armory.ts';
 
 const PROTOCOL = 'laojie';
 const MAX_POS = SIZE.max * TILE;
@@ -86,8 +90,19 @@ async function evict(request: Request, env: Env, ctx: ExecutionContext): Promise
     const chosen = guests.map((g) => String(g.person));
     await Promise.all(places.map((p) => ctx.exports.Room.getByName(p.id).only(chosen)));
   }
-  if (place && target) await ctx.exports.Room.getByName(place).changed(hasVoice(target));
+  if (place && target) {
+    await ctx.exports.Room.getByName(place).changed(hasVoice(target));
+    if (!target.street) await sendScenery(env, ctx, token, place);
+  }
   return new Response(null, { status: 204, headers: SECURE });
+}
+
+/** Shows a room its own street, which it needs to know what stops a bullet. */
+async function sendScenery(env: Env, ctx: ExecutionContext, token: string, place: string): Promise<void> {
+  try {
+    const res = await ask(env, token, `places?id=eq.${place}&select=data`);
+    if (res.ok) await ctx.exports.Room.getByName(place).scenery(await res.text());
+  } catch (error) { console.error(JSON.stringify({ event: 'scenery_failed', error: String(error) })); }
 }
 
 /** Who is out and which board games are waiting, for the home screen. The database lists only the places the caller may enter. */
@@ -149,25 +164,31 @@ async function enter(request: Request, env: Env, ctx: ExecutionContext, url: URL
     x: int(Number(url.searchParams.get('x')), 0, MAX_POS, 0), y: int(Number(url.searchParams.get('y')), 0, MAX_POS, 0),
   };
   const [row] = about.ok ? ((await about.json()) as { street: unknown; voice: unknown }[]) : [];
-  const headers = new Headers({ upgrade: 'websocket', 'x-voice': hasVoice(row) ? '1' : '0', 'x-admission': encodeURIComponent(JSON.stringify(admission)) });
-  return ctx.exports.Room.getByName(place).fetch('https://room/', { headers });
+  const headers = new Headers({ upgrade: 'websocket', 'x-voice': hasVoice(row) ? '1' : '0', 'x-place': place, 'x-out': row && !row.street ? '1' : '0', 'x-admission': encodeURIComponent(JSON.stringify(admission)) });
+  const joined = await ctx.exports.Room.getByName(place).fetch('https://room/', { headers });
+  if (joined.headers.has('x-wants-scenery')) ctx.waitUntil(sendScenery(env, ctx, token, place));
+  return joined;
 }
 
 /** A board game as it is kept: what players see, plus the past positions the repetition rule needs. */
 type Stored = { match: Match; seen: string[] };
 
 /** What a connection remembers while the room sleeps. */
-type Kept = Player & { boards?: boolean; /** Their public key, for sealing photos to. */ key?: string; /** Their allowance of photos, which has to outlast the room's naps. */ shares?: Bucket; /** Their page knows about voice chat. */ hears?: boolean; voice?: Voice };
+type Kept = Player & { boards?: boolean; /** Their public key, for sealing photos to. */ key?: string; /** Their allowance of photos, which has to outlast the room's naps. */ shares?: Bucket; /** Their page knows about voice chat. */ hears?: boolean; voice?: Voice;
+  /** This place is a street, where revolvers work. */ out?: boolean; busy?: boolean; /** When they last said where they were. */ moved?: number; /** When they get up again after being shot. */ dead?: number };
 
 /** Someone's place in the call. It is only held for them until they are `in`. */
 type Voice = { sid: string; at: number; muted: boolean; key: string; in?: boolean };
 
 type Bucket = { tokens: number; at: number };
 /** `burst` at once, refilled at `rate` per second. `any` counts every message, valid or not. */
-const LIMITS = { act: { burst: 30, rate: 15 }, chat: { burst: 5, rate: 0.7 }, game: { burst: 6, rate: 0.6 }, photo: { burst: 3, rate: 0.1 }, call: { burst: 4, rate: 0.1 }, signal: { burst: 30, rate: 2 }, /* Twelve and a half packets a second, and some to catch up with. */ sound: { burst: 50, rate: 14 }, any: { burst: 150, rate: 40 } } as const;
+const LIMITS = { act: { burst: 30, rate: 15 }, chat: { burst: 5, rate: 0.7 }, game: { burst: 6, rate: 0.6 }, photo: { burst: 3, rate: 0.1 }, call: { burst: 4, rate: 0.1 }, signal: { burst: 30, rate: 2 }, /* Twelve and a half packets a second, and some to catch up with. */ sound: { burst: 50, rate: 14 }, shoot: { burst: 1, rate: 2 }, any: { burst: 150, rate: 40 } } as const;
 
-/** There is one meter for the whole town. */
-const METER = 'town';
+/** There is one meter and one armory for the whole town. */
+const METER = 'town', ARMORY = 'town';
+/** What someone who has been shot can't do. Talking is still allowed. */
+const ALIVE: ReadonlySet<unknown> = new Set(['move', 'gesture', 'use', 'dice', 'riddle', 'fish', 'claw', 'duel', 'shoot']);
+const sleep = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 
 /** Keeps voice chat to its share of the day's free allowance, so that talking can't stop the town. */
 export class Meter extends DurableObject<Env> {
@@ -212,6 +233,8 @@ export class Room extends DurableObject<Env> {
     // `data` holds the whole game; the other columns are only there to find it by.
     ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS matches (id INTEGER PRIMARY KEY AUTOINCREMENT, a TEXT, b TEXT, over INTEGER NOT NULL DEFAULT 0, /* when it ended */ data TEXT NOT NULL)');
     ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS voice (one INTEGER PRIMARY KEY CHECK (one = 1), open INTEGER NOT NULL)');
+    // The street as Supabase sends it.
+    ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS scenery (one INTEGER PRIMARY KEY CHECK (one = 1), data TEXT NOT NULL)');
     ctx.storage.sql.exec(HALL_TABLE);
     for (const table of SHOP_TABLES) ctx.storage.sql.exec(table);
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair(PING, PONG));
@@ -219,6 +242,10 @@ export class Room extends DurableObject<Env> {
 
   async fetch(request: Request): Promise<Response> {
     const who = JSON.parse(decodeURIComponent(request.headers.get('x-admission') ?? '')) as Admission;
+    const place = request.headers.get('x-place') ?? '', out = request.headers.get('x-out') === '1';
+    const bag = await this.#armory.visit(who.id, place).catch(() => ({ rounds: null, news: null, down: null }));
+    const down = bag.down && { ms: bag.down.until - Date.now(), ...(bag.down.place === place ? { x: bag.down.x, y: bag.down.y } : { x: who.x, y: who.y }) };
+    if (down) Object.assign(who, { x: down.x, y: down.y });
     const others = this.#players(who.id);
     if (others.length >= Number(this.env.MAX_PLAYERS) && !who.host) return refuse(CLOSE.full, 'This place is full');
     this.#allowVoice(request.headers.get('x-voice') === '1');
@@ -227,10 +254,13 @@ export class Room extends DurableObject<Env> {
     const { 0: client, 1: server } = new WebSocketPair();
     const player: Player = { ...who, dx: 0, dy: 0, f: 0, c: 0, gesture: null, spot: null };
     this.ctx.acceptWebSocket(server, [who.id]);
-    server.serializeAttachment(player);
-    this.#send(server, { t: 'welcome', you: who.id, players: others, chat: this.#history(), riddle: this.#riddle()?.q ?? null });
+    server.serializeAttachment({ ...player, out, ...(bag.down ? { dead: bag.down.until } : {}) } satisfies Kept);
+    if (down) player.down = down.ms;
+    this.#send(server, { t: 'welcome', you: who.id, players: others, chat: this.#history(), riddle: this.#riddle()?.q ?? null, ...(down ? { down } : {}) });
+    if (bag.rounds !== null) this.#send(server, { t: 'armed', rounds: bag.rounds, news: bag.news, out });
+    if (bag.news) this.ctx.waitUntil(this.#armory.told(who.id).catch(() => {}));
     this.#broadcast({ t: 'join', player }, who.id);
-    return new Response(null, { status: 101, webSocket: client, headers: { 'sec-websocket-protocol': PROTOCOL } });
+    return new Response(null, { status: 101, webSocket: client, headers: { 'sec-websocket-protocol': PROTOCOL, ...(out && (bag.rounds !== null || !this.#hasScenery()) ? { 'x-wants-scenery': '1' } : {}) } });
   }
 
   /** What the home screen shows about this place to one person. */
@@ -256,7 +286,15 @@ export class Room extends DurableObject<Env> {
   /** Closes the place to visitors, and forgets what was said there if it is gone for good. */
   shut(gone: boolean): void {
     for (const ws of this.ctx.getWebSockets()) if (gone || !(ws.deserializeAttachment() as Player | null)?.host) { this.#hangUp(ws); ws.close(CLOSE.shut, 'This place has closed'); }
-    if (gone) for (const table of ['chat', 'scores', 'duels', 'riddle', 'claws', 'matches', 'fighters', 'trials', 'desks', 'voice']) this.ctx.storage.sql.exec(`DELETE FROM ${table}`);
+    if (gone) for (const table of ['chat', 'scores', 'duels', 'riddle', 'claws', 'matches', 'fighters', 'trials', 'desks', 'voice', 'scenery']) this.ctx.storage.sql.exec(`DELETE FROM ${table}`);
+  }
+
+  #hasScenery(): boolean { return this.ctx.storage.sql.exec<{ n: number }>('SELECT count(*) AS n FROM scenery').one().n > 0; }
+
+  /** `data` is the street as the database has it. */
+  scenery(data: string): void {
+    this.#street = null;
+    if (data.length < 1_900_000) this.ctx.storage.sql.exec('INSERT INTO scenery (one, data) VALUES (1, ?) ON CONFLICT (one) DO UPDATE SET data = excluded.data', data);
   }
 
   /** The host has saved new scenery, from wherever they are. */
@@ -279,6 +317,8 @@ export class Room extends DurableObject<Env> {
     try { msg = dict(JSON.parse(raw)); } catch { return; }
 
     if (long && msg.t !== 'photo') return;
+    // Clocks and connections are never quite even, so they may get up a moment early.
+    if (me.dead && Date.now() < me.dead - 250 && ALIVE.has(msg.t)) return;
 
     switch (msg.t) {
       case 'move': {
@@ -287,8 +327,9 @@ export class Room extends DurableObject<Env> {
           x: int(msg.x, 0, MAX_POS, me.x), y: int(msg.y, 0, MAX_POS, me.y),
           dx: int(msg.dx, -1, 1, 0), dy: int(msg.dy, -1, 1, 0), f: int(msg.f, 0, 3, me.f), c: int(msg.c, 0, 1, 0),
         };
+        this.#casts.delete(me.id);
         // Walking off stands you up; a ride comes along.
-        ws.serializeAttachment({ ...me, ...motion, gesture: null, spot: isRide(me.spot) ? me.spot : null } satisfies Player);
+        ws.serializeAttachment({ ...me, ...motion, gesture: null, spot: isRide(me.spot) ? me.spot : null, moved: Date.now() } satisfies Kept);
         this.#broadcast({ t: 'move', id: me.id, ...motion }, me.id);
         return;
       }
@@ -296,6 +337,7 @@ export class Room extends DurableObject<Env> {
         if (!this.#allow(me.id, 'act')) return;
         const gesture = cleanGesture(msg.gesture);
         if (!gesture) return;
+        this.#casts.delete(me.id);
         // Only loops are remembered, so people arriving later see who is sitting or dancing.
         ws.serializeAttachment({ ...me, dx: 0, dy: 0, gesture: gesture.loop ? gesture : null } satisfies Player);
         this.#broadcast({ t: 'gesture', id: me.id, gesture }, me.id);
@@ -371,6 +413,10 @@ export class Room extends DurableObject<Env> {
         if (other) this.#send(other.ws, { t: 'voice', go: 'key', from: me.voice.sid, wrap: msg.wrap });
         return;
       }
+      case 'busy':
+        if (this.#allow(me.id, 'act')) ws.serializeAttachment({ ...me, busy: msg.on === true } satisfies Kept);
+        return;
+      case 'shoot': return this.#shoot(ws, me, msg);
       case 'hall': {
         if (!this.#allow(me.id, msg.go === 'fight' ? 'game' : 'act')) return this.#send(ws, { t: 'note', text: 'Catch your breath for a moment.' });
         const visit = visitHall(this.ctx.storage.sql, me, msg);
@@ -635,8 +681,102 @@ export class Room extends DurableObject<Env> {
     if (!match.end || match.moves < 3) return;
     const { winner, why } = match.end, name = match.kind === 'chess' ? 'chess' : 'xiangqi';
     const [first, second] = winner === 1 ? [match.seats[1]!, match.seats[0]!] : [match.seats[0]!, match.seats[1]!];
-    if (winner >= 0) this.#score(first, match.kind);
+    if (winner >= 0) { this.#score(first, match.kind); this.ctx.waitUntil(this.#award(first.id)); }
     this.#tell(first, match.kind, winner < 0 ? '🤝' : '🏆', winner < 0 ? `and ${second.name} drew at ${name}: ${why}.` : `beat ${second.name} at ${name} by ${why}.`);
+  }
+
+  get #armory() { return this.ctx.exports.Armory.getByName(ARMORY); }
+
+  /** The prize for winning a board game. */
+  async #award(id: string): Promise<void> {
+    try {
+      const { prize, place } = await this.#armory.award(id);
+      const here = this.prize(id, prize);
+      // The game may have ended after they went somewhere else.
+      const there = place && place !== this.ctx.id.name ? await this.ctx.exports.Room.getByName(place).prize(id, prize) : false;
+      if (here || there) await this.#armory.told(id);
+    } catch (error) { console.error(JSON.stringify({ event: 'award_failed', error: String(error) })); }
+  }
+
+  /** Tells someone about their prize, if they are here. */
+  prize(id: string, news: Prize): boolean {
+    const here = this.ctx.getWebSockets(id).filter((ws) => ws.readyState === WebSocket.OPEN);
+    for (const ws of here) this.#send(ws, { t: 'armed', rounds: GUN.rounds, news, out: (ws.deserializeAttachment() as Kept).out === true });
+    return here.length > 0;
+  }
+
+  #street: Place | null = null;
+  /** The street, and what is solid in it: for bullets, and for people. Rides that are out aren't where they were parked. */
+  #solid(): { place: Place; bullets: Mask; people: Mask } | null {
+    if (!this.#street) {
+      const row = this.ctx.storage.sql.exec<{ data: string }>('SELECT data FROM scenery').toArray()[0];
+      if (!row) return null;
+      const [found] = JSON.parse(row.data) as { data: unknown }[];
+      if (!found) return null;
+      this.#street = readPlace(found.data);
+    }
+    const place = this.#street;
+    const away = new Set(this.#players('').flatMap((p): Prop[] => { const s = isRide(p.spot) ? parseSpot(p.spot) : null, o = s && findProp(place, s); return o ? [o] : []; }));
+    return { place, bullets: bulletMask(place, away), people: buildMask(place, away) };
+  }
+
+  /** Where someone is by now, going by what they last said. */
+  #where(p: Kept, people: Mask): { x: number; y: number } {
+    const at = { x: p.x, y: p.y };
+    if (p.dx || p.dy) walk(people, at, p.dx, p.dy, Math.min(4, (Date.now() - (p.moved ?? Date.now())) / 1000), pace(p.spot) * (p.c ? SNEAK : 1));
+    return at;
+  }
+
+  /** Where everyone sees them, which for someone sitting down is on their seat. */
+  #seen(p: Kept, place: Place, people: Mask): { x: number; y: number } {
+    const s = parseSpot(p.spot), prop = s && findProp(place, s);
+    return (prop && seatAt(prop, s.seat)) || this.#where(p, people);
+  }
+
+  async #shoot(ws: WebSocket, me: Kept, msg: Record<string, unknown>): Promise<void> {
+    const dx = int(msg.dx, -1, 1, 0), dy = int(msg.dy, -1, 1, 0);
+    // Not indoors, and not in the middle of something else.
+    if (!(dx || dy) || !me.out || me.busy || (me.spot && !isRide(me.spot)) || this.#casts.has(me.id) || !this.#allow(me.id, 'shoot')) return;
+    const solid = this.#solid();
+    if (!solid) return this.#send(ws, { t: 'note', text: 'It jammed. Try again in a moment.' });
+    const rounds = await this.#armory.fire(me.id).catch(() => undefined);
+    if (rounds === undefined) return this.#send(ws, { t: 'note', text: 'It jammed. Try again in a moment.' });
+    this.#send(ws, { t: 'armed', rounds: rounds ?? 0, news: null, out: true });
+    const now = ws.deserializeAttachment() as Kept;
+    if (rounds === null || ws.readyState !== WebSocket.OPEN || (now.dead && Date.now() < now.dead - 250)) return;
+    if (now.dead) {
+      const { dead: _, ...rest } = now;
+      ws.serializeAttachment(rest satisfies Kept);
+      this.ctx.waitUntil(this.#armory.risen(me.id).catch(() => {}));
+    }
+    const { x, y } = this.#where(now, solid.people), a = Math.atan2(dy, dx) + (chance() * 2 - 1) * GUN.spread;
+    const { d, beast } = flight(solid.place, solid.bullets, x, y, a);
+    this.#broadcast({ t: 'shot', id: me.id, x: Math.round(x), y: Math.round(y), a, d });
+    // The others see it a little later, and their last step takes as long to get here.
+    await sleep(120);
+    const tick = 40, step = (GUN.speed * tick) / 1000;
+    for (let from = 0; from < d; from += step) {
+      await sleep(tick);
+      const to = Math.min(d, from + step);
+      for (const other of this.ctx.getWebSockets()) {
+        const o = other.readyState === WebSocket.OPEN ? (other.deserializeAttachment() as Kept | null) : null;
+        if (!o || o.id === me.id || o.busy !== false || (o.dead && Date.now() < o.dead + GUN.safe) || parseSpot(o.spot)?.k === 'chesstable') continue;
+        if (struck(this.#seen(o, solid.place, solid.people), x + Math.cos(a) * from, y + Math.sin(a) * from, x + Math.cos(a) * to, y + Math.sin(a) * to)) return this.#kill(other, solid.people, me.id, null);
+      }
+    }
+    // Animals don't take it lying down.
+    if (beast && ws.readyState === WebSocket.OPEN) this.#kill(ws, solid.people, null, beast);
+  }
+
+  #kill(ws: WebSocket, people: Mask, by: string | null, beast: Prop | null): void {
+    const o = ws.deserializeAttachment() as Kept, at = this.#where(o, people), until = Date.now() + GUN.down;
+    if (o.dead && Date.now() < o.dead) return;
+    const x = Math.round(at.x), y = Math.round(at.y);
+    ws.serializeAttachment({ ...o, x, y, dx: 0, dy: 0, c: 0, gesture: null, spot: null, dead: until } satisfies Kept);
+    this.#casts.delete(o.id);
+    this.#broadcast({ t: 'killed', id: o.id, by, beast: beast && { k: beast.k, x: beast.x, y: beast.y }, x, y, a: chance() * Math.PI * 2, ms: GUN.down });
+    const down: Down = { until, place: this.ctx.id.name ?? '', x, y };
+    this.ctx.waitUntil(this.#armory.die(o.id, down).catch((error) => console.error(JSON.stringify({ event: 'down_not_saved', error: String(error) }))));
   }
 
   /** Saves a board game and shows it to everyone here. */
@@ -707,8 +847,9 @@ export class Room extends DurableObject<Env> {
       const p = ws.readyState === WebSocket.OPEN ? (ws.deserializeAttachment() as Kept | null) : null;
       if (!p || p.id === except) continue;
       // What the room keeps for itself stays here.
-      const { boards: _b, key: _k, shares: _s, hears: _h, voice: _v, ...player } = p;
-      seen.set(p.id, player);
+      const { boards: _b, key: _k, shares: _s, hears: _h, voice: _v, out: _o, busy: _u, moved: _m, dead, ...player } = p;
+      const down = dead ? dead - Date.now() : -Infinity;
+      seen.set(p.id, down > -GUN.safe ? { ...player, down } : player);
     }
     return [...seen.values()];
   }

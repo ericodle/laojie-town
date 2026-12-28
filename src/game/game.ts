@@ -1,19 +1,24 @@
 import { ridePose, seatPose, withUpper } from '../art/character.ts';
 import { mirrorPose, samplePose, type Gesture, type Pose } from '../shared/gesture.ts';
 import { actOf, animOf, besideHead, findProp, FISHING, isRide, waterside, lookAt, nearest, pace, parseSpot, seatAt, type Offer } from '../shared/interact.ts';
+import { AHEAD, beastAt, GUN } from '../shared/gun.ts';
 import type { Look } from '../shared/look.ts';
-import { arrival, buildMask, portalAt, walk, type Mask, type Place, type Portal, type Prop } from '../shared/place.ts';
+import { arrival, buildMask, portalAt, SNEAK, walk, type Mask, type Place, type Portal, type Prop } from '../shared/place.ts';
 import type { ClientMsg, ChatLine, Motion, Player, ServerMsg } from '../shared/protocol.ts';
 import { propDef, TILE, type Act } from '../shared/catalog.ts';
 import { Input } from './input.ts';
 import { Connection, type Status } from './net.ts';
 import { darkness, FONT, Scene, type Actor, type View } from './scene.ts';
-import { poseSprite, rideSprite, seatSprite, walkSprite, withItem } from './sprites.ts';
+import { renderRevolver } from '../art/devil.ts';
+import { bodySprite, lostHeadSprite, poseSprite, propSprite, rideSprite, seatSprite, toCanvas, walkSprite, withItem } from './sprites.ts';
 
 /** Gestures animate in steps, like hand-drawn sprites; it also keeps the frame cache small. */
 const STEP = 66;
 const BUBBLE_MS = 6500;
-const SNEAK = 0.45;
+/** How high above the ground a revolver is held. */
+const HAND = 17;
+/** An animal's leap, there or back, in ms. */
+const POUNCE = 420;
 
 type Avatar = {
   id: string; name: string; host: boolean; look: Look;
@@ -29,7 +34,16 @@ type Avatar = {
   /** A game result floating over their head. */
   shout: { text: string; until: number } | null;
   bubble: { lines: string[]; until: number } | null;
+  /** Shot: when it happened, when they get up, and which way the head went. */
+  down: { at: number; until: number; a: number } | null;
+  /** Nothing can hurt them until then. */
+  safe: number;
+  /** Which way they last fired, and when. */
+  fired: { a: number; at: number } | null;
 };
+
+/** An animal getting its own back. */
+type Pounce = { prop: Prop; at: number; x: number; y: number };
 
 export type GameEvents = {
   status: (s: Status, reason?: string) => void;
@@ -53,6 +67,12 @@ export type GameEvents = {
   hall: () => void;
   /** They sat down at a computer. */
   shop: () => void;
+  /** What their revolver holds, whether it works here, and whether they have just won it. */
+  armed: (m: Extract<ServerMsg, { t: 'armed' }>) => void;
+  /** They were shot and are out for `ms`, or with null, are back. */
+  slain: (ms: number | null, by: { name: string } | { beast: string } | null) => void;
+  /** Someone was shot, or attacked by an animal they shot at. */
+  killed: (who: { id: string; name: string }, by: { id: string; name: string } | null, beast: string | null) => void;
 };
 
 export type GameMsg = Extract<ServerMsg, { t: 'game' | 'claw' | 'grabbed' | 'riddle' | 'duel' | 'note' | 'scores' | 'matches' | 'match' | 'unmatch' | 'hall' | 'shop' | 'photo' | 'voice' }>;
@@ -88,6 +108,16 @@ export class Game {
   /** Our own line in the water: when something bites, once the room has said. */
   #line: { at: number; bite: number; told: boolean } | null = null;
 
+  #gun: { rounds: number; out: boolean } | null = null;
+  #aim: readonly [number, number] = [0, 1];
+  /** The cone of fire is shown while it's likely to be of interest. */
+  #aiming = 0;
+  #shots: { by: string; x: number; y: number; a: number; d: number; at: number }[] = [];
+  #pounces: Pounce[] = [];
+  #paused = false;
+  /** In the middle of something, where they can neither shoot nor be shot. */
+  #busy = false;
+
   constructor(canvas: HTMLCanvasElement, placeId: string, place: Place, self: Self, from: string | null, token: () => Promise<string | null>, muted: Set<string>, on: GameEvents) {
     this.placeId = placeId;
     this.#canvas = canvas;
@@ -97,7 +127,7 @@ export class Game {
     this.#on = on;
     this.#muted = muted;
     this.#me = this.#avatar({ ...self, ...arrival(place, this.#mask, from), dx: 0, dy: 0, f: 0, c: 0, gesture: null, spot: null });
-    this.#input = new Input(canvas, () => this.#toScreen(this.#me.x, this.#me.y - 16), this.#tap, () => this.use());
+    this.#input = new Input(canvas, () => this.#toScreen(this.#me.x, this.#me.y - 16), this.#tap, () => this.use(), (again) => this.shoot(again));
     this.#net = new Connection(placeId, token, () => this.#me, this.#receive, (s, r) => { if (s !== 'open' && this.#others.size) { this.#others.clear(); this.#parked(); this.#people(); } on.status(s, r); });
     window.addEventListener('resize', this.#resize);
     this.#resize();
@@ -112,7 +142,22 @@ export class Game {
     this.#net.close();
   }
 
-  set paused(v: boolean) { this.#input.enabled = !v; }
+  set paused(v: boolean) { this.#paused = v; this.#input.enabled = !v && !this.#me.down; }
+  set busy(v: boolean) { if (v !== this.#busy) { this.#busy = v; this.#net.send({ t: 'busy', on: v }); } }
+
+  /** Fires the way they are heading. Says whether they have a revolver to fire at all; `again` is a key held down. */
+  shoot(again = false): boolean {
+    const me = this.#me, gun = this.#gun, now = performance.now();
+    if (!gun?.out || this.#paused || me.down) return false;
+    if (again || now - (this.#fired ?? -Infinity) < GUN.gap) return true;
+    if (this.#line || me.act || (me.spot && !isRide(me.spot))) { this.#on.game({ t: 'note', text: 'Your hands are full right now.' }); return true; }
+    if (!gun.rounds) { this.#on.game({ t: 'note', text: 'Click! It’s empty. Win a game of chess or xiangqi to fill it.' }); return true; }
+    const [ax, ay] = AHEAD[me.f], [dx, dy] = this.#aim[0] * ax + this.#aim[1] * ay > 0 ? this.#aim : AHEAD[me.f];
+    this.#send(me.dx, me.dy, me.f);
+    if (this.#net.send({ t: 'shoot', dx, dy })) { this.#fired = now; this.#aiming = now + 3000; }
+    return true;
+  }
+  #fired: number | null = null;
 
   chat(text: string): boolean { return this.#net.send({ t: 'chat', text }); }
   unchat(id: number): void { this.#net.send({ t: 'unchat', id }); }
@@ -124,6 +169,7 @@ export class Game {
   /** Uses whatever is closest: the action behind the E key and the on-screen button. */
   use(): void {
     const me = this.#me;
+    if (me.down) return;
     const held = parseSpot(me.spot);
     if (held && me.prop) {
       const act = actOf(held.use, me.prop.v);
@@ -182,6 +228,7 @@ export class Game {
   }
 
   gesture(g: Gesture): void {
+    if (this.#me.down) return;
     this.#line = null;
     this.#flush(0, 0);
     this.#play(this.#me, g);
@@ -260,7 +307,8 @@ export class Game {
   }
 
   #avatar(p: Player | (Self & Motion & { gesture: Gesture | null; spot: string | null })): Avatar {
-    const a: Avatar = { id: p.id, name: p.name, host: p.host, look: p.look, x: p.x, y: p.y, dx: p.dx, dy: p.dy, f: p.f, c: p.c, ex: 0, ey: 0, heard: performance.now(), stride: 0, gesture: null, started: 0, mirrored: false, bubble: null, spot: null, prop: null, act: null, shout: null };
+    const a: Avatar = { id: p.id, name: p.name, host: p.host, look: p.look, x: p.x, y: p.y, dx: p.dx, dy: p.dy, f: p.f, c: p.c, ex: 0, ey: 0, heard: performance.now(), stride: 0, gesture: null, started: 0, mirrored: false, bubble: null, spot: null, prop: null, act: null, shout: null, down: null, safe: 0, fired: null };
+    if ('down' in p && p.down !== undefined) this.#fell(a, p.down, 0, -Infinity);
     const s = parseSpot(p.spot);
     const prop = s && findProp(this.#scene.place, s);
     if (prop) { a.spot = p.spot; a.prop = prop; a.f = seatAt(prop, s!.seat)?.f ?? a.f; }
@@ -276,18 +324,63 @@ export class Game {
     a.mirrored = a.f === 3;
   }
 
+  /** Someone is out for `ms`. If it happened before we got here, they are already on the ground. */
+  #fell(a: Avatar, ms: number, angle: number, at = performance.now()): void {
+    const now = performance.now();
+    a.down = ms > 0 ? { at, until: now + ms, a: angle } : null;
+    a.safe = now + ms + GUN.safe;
+    a.gesture = a.act = a.bubble = null;
+    a.dx = a.dy = a.c = 0;
+    if (a !== this.#me) return;
+    this.#line = null;
+    this.#input.enabled = !a.down && !this.#paused;
+  }
+
+  /** Back on their feet, where they were. */
+  #rise(a: Avatar): void {
+    a.down = null;
+    if (a !== this.#me) return;
+    this.#input.enabled = !this.#paused;
+    this.#send(0, 0, a.f);
+    this.#on.slain(null, null);
+    this.#look(true);
+  }
+
+  #killed(m: Extract<ServerMsg, { t: 'killed' }>): void {
+    const a = m.id === this.#me.id ? this.#me : this.#others.get(m.id), now = performance.now();
+    if (!a) return;
+    const prop = m.beast && this.#scene.place.props.find((o) => o.k === m.beast!.k && o.x === m.beast!.x && o.y === m.beast!.y);
+    const beast = m.beast && propDef(m.beast.k as Prop['k']).name.toLowerCase();
+    if (a !== this.#me) { a.ex += a.x - m.x; a.ey += a.y - m.y; a.x = m.x; a.y = m.y; }
+    this.#hold(a, null);
+    this.#shots = this.#shots.filter((s) => s.by !== m.by);
+    if (prop) this.#pounces.push({ prop, at: now, x: m.x, y: m.y });
+    this.#fell(a, m.ms, m.a, now + (prop ? POUNCE : 0));
+    const by = m.by === null ? null : m.by === this.#me.id ? this.#me : this.#others.get(m.by);
+    this.#on.killed(a, m.by === null ? null : { id: m.by, name: by?.name ?? 'Someone' }, beast);
+    if (a === this.#me) this.#on.slain(m.ms, beast ? { beast } : { name: by?.name ?? 'Someone' });
+  }
+
   #people(): void {
     this.#on.people([this.#me, ...this.#others.values()].map(({ id, name, host, look }) => ({ id, name, host, look })));
   }
 
   #receive = (m: ServerMsg): void => {
     switch (m.t) {
-      case 'welcome':
+      case 'welcome': {
+        const was = this.#me.down;
+        if (m.down) {
+          if (m.down.ms > 0) { this.#hold(this.#me, null); Object.assign(this.#me, { x: m.down.x, y: m.down.y, ex: 0, ey: 0 }); this.#on.slain(m.down.ms, null); }
+          this.#fell(this.#me, m.down.ms, 0, -Infinity);
+        } else this.#me.down = null;
+        // They got up while we were cut off.
+        if (was && !this.#me.down) { this.#input.enabled = !this.#paused; this.#on.slain(null, null); }
+        this.#net.send({ t: 'busy', on: this.#busy });
         this.#others = new Map(m.players.map((p) => [p.id, this.#avatar(p)]));
         // After a dropped connection the room has forgotten our seat, so ask for it back.
         if (this.#me.spot) this.#net.send({ t: 'use', spot: this.#me.spot });
         // Then the way we face and any dance we were in the middle of. Moving would stand us up from a seat, but not off a ride.
-        if (!this.#me.spot || isRide(this.#me.spot)) this.#send(this.#me.dx, this.#me.dy, this.#me.f);
+        if (!this.#me.down && (!this.#me.spot || isRide(this.#me.spot))) this.#send(this.#me.dx, this.#me.dy, this.#me.f);
         if (this.#me.gesture?.loop && !this.#me.act) this.#net.send({ t: 'gesture', gesture: this.#me.gesture });
         this.#parked();
         // Offer only what is still free, now that we know who is sitting where.
@@ -297,6 +390,7 @@ export class Game {
         this.#on.game({ t: 'riddle', q: m.riddle });
         this.#stow(this.#me);
         return;
+      }
       case 'join': this.#others.set(m.player.id, this.#avatar(m.player)); this.#parked(); return this.#people();
       case 'leave': this.#others.delete(m.id); this.#parked(); return this.#people();
       case 'move': {
@@ -304,6 +398,7 @@ export class Game {
         if (!a) return;
         const ex = a.x + a.ex - m.x, ey = a.y + a.ey - m.y;
         const far = Math.hypot(ex, ey) > 72;
+        a.down = null;
         Object.assign(a, { x: m.x, y: m.y, dx: m.dx, dy: m.dy, f: m.f, c: m.c, ex: far ? 0 : ex, ey: far ? 0 : ey, gesture: null, act: null, heard: performance.now() });
         if (a.spot && !isRide(a.spot)) { a.spot = null; a.prop = null; }
         return;
@@ -330,6 +425,19 @@ export class Game {
         if (a) { if (m.game === 'fish' && a !== this.#me) this.#stow(a); if (m.emote) a.shout = { text: m.emote, until: performance.now() + 3000 }; }
         return this.#on.game(m);
       }
+      case 'armed':
+        this.#gun = { rounds: m.rounds, out: m.out };
+        if (m.rounds) this.#aiming = performance.now() + 5000;
+        return this.#on.armed(m);
+      case 'shot': {
+        const a = m.id === this.#me.id ? this.#me : this.#others.get(m.id), now = performance.now();
+        // Whoever fires gives up being safe.
+        if (a) { a.fired = { a: m.a, at: now }; a.safe = 0; }
+        this.#shots.push({ by: m.id, x: m.x, y: m.y, a: m.a, d: m.d, at: now });
+        if (a === this.#me) navigator.vibrate?.(60);
+        return;
+      }
+      case 'killed': return this.#killed(m);
       case 'duel': if (!this.#muted.has(m.from)) this.#on.game(m); return;
       default: return this.#on.game(m);
     }
@@ -383,6 +491,7 @@ export class Game {
     const dt = Math.min(0.1, (now - (this.#last || now)) / 1000);
     this.#last = now;
     const me = this.#me;
+    for (const a of [me, ...this.#others.values()]) if (a.down && now >= a.down.until) this.#rise(a);
     const [dx, dy] = this.#input.direction();
     const wasX = me.x, wasY = me.y;
     me.dx = dx;
@@ -392,6 +501,7 @@ export class Game {
     // Kneeling down to a cat finishes before standing or sneaking changes the pose.
     if (!me.act || dx || dy) me.c = crouch;
     if (dx || dy) {
+      this.#aim = [dx, dy];
       me.gesture = null;
       me.act = null;
       this.#line = null;
@@ -451,6 +561,7 @@ export class Game {
 
   #sprite(a: Avatar, now: number): HTMLCanvasElement {
     let pose: Pose | null = null;
+    if (a.down && now >= a.down.at) return bodySprite(a.look, a.f);
     if (a.gesture) {
       const t = now - a.started;
       pose = samplePose(a.gesture, Math.max(0, t - (t % STEP)));
@@ -478,8 +589,10 @@ export class Game {
     v.x = cam(me.x, v.w / v.scale, place.w * TILE);
     v.y = cam(me.y - 16, v.h / v.scale, place.h * TILE);
     const everyone = [...this.#others.values(), me];
-    const actors: Actor[] = everyone.map((a) => ({ ...this.#at(a), sprite: this.#sprite(a, now) }));
-    this.#scene.draw(this.#g, v, actors, now, darkness(place.light), this.#away);
+    const actors: Actor[] = everyone.map((a) => ({ ...this.#at(a), sprite: this.#sprite(a, now), ...this.#fate(a, now) }));
+    this.#pounces = this.#pounces.filter((p) => now - p.at < POUNCE * 2);
+    this.#scene.draw(this.#g, v, actors, now, darkness(place.light), this.#pounces.length ? new Set([...this.#away, ...this.#pounces.map((p) => p.prop)]) : this.#away);
+    this.#gunplay(everyone, now);
 
     const g = this.#g;
     g.setTransform(1, 0, 0, 1, 0, 0);
@@ -525,6 +638,78 @@ export class Game {
       g.beginPath(); g.arc((s.x - r.left) * u, (s.y - r.top) * u, 44 * u, 0, 7); g.stroke();
       g.beginPath(); g.arc((s.x - r.left + s.dx) * u, (s.y - r.top + s.dy) * u, 18 * u, 0, 7); g.fill();
     }
+  }
+
+  /** How far over they have fallen, and how brightly they shine. */
+  #fate(a: Avatar, now: number): { tip?: number; glow?: number } {
+    if (!a.down) return a.safe > now ? { glow: 0.45 + Math.sin(now / 90) * 0.2 } : {};
+    const { at, until } = a.down, ease = (t: number) => Math.max(0, Math.min(1, t));
+    if (now < at) return {};
+    // Stands there a moment, keels over, and much later is lifted up again by the light.
+    const tip = Math.min(ease((now - at - 450) / 350) ** 2, ease((until - 100 - now) / 900));
+    return { tip: Math.cos(a.down.a) > 0 ? -tip : tip, glow: ease((now - until + 4000) / 2500) };
+  }
+
+  /** Bullets, revolvers, flying heads, and angry animals, over the top of everything. */
+  #gunplay(everyone: Avatar[], now: number): void {
+    const g = this.#g, v = this.#view, me = this.#me;
+    g.setTransform(v.scale, 0, 0, v.scale, -v.x * v.scale, -v.y * v.scale);
+    g.imageSmoothingEnabled = false;
+    if (this.#gun?.out && this.#gun.rounds && !me.down && now < this.#aiming && (!me.spot || isRide(me.spot))) {
+      const [ax, ay] = AHEAD[me.f], [dx, dy] = this.#aim[0] * ax + this.#aim[1] * ay > 0 ? this.#aim : AHEAD[me.f], a = Math.atan2(dy, dx);
+      g.fillStyle = `rgba(255,240,176,${0.2 * Math.min(1, (this.#aiming - now) / 600)})`;
+      g.beginPath();
+      g.moveTo(me.x, me.y - HAND);
+      g.arc(me.x, me.y - HAND, 110, a - GUN.spread, a + GUN.spread);
+      g.fill();
+    }
+    for (const a of everyone) {
+      const since = a.fired ? now - a.fired.at : Infinity;
+      if (a.fired && since < 900 && !a.down) {
+        const at = this.#at(a), kick = Math.max(0, 1 - since / 160), left = Math.cos(a.fired.a) < 0;
+        g.save();
+        g.translate(Math.round(at.x + Math.cos(a.fired.a) * 10), Math.round(at.y - HAND + Math.sin(a.fired.a) * 6));
+        g.rotate(a.fired.a - (left ? -0.5 : 0.5) * kick);
+        if (left) g.scale(1, -1);
+        g.drawImage((this.#revolver ??= toCanvas(renderRevolver())), -4, -7);
+        if (since < 90) { g.fillStyle = '#fff3b0'; g.fillRect(16, -5, 7, 4); g.fillStyle = '#ff9d3c'; g.fillRect(18, -7, 3, 8); }
+        g.restore();
+      }
+      if (a.down && now >= a.down.at) this.#head(a, now - a.down.at);
+    }
+    this.#shots = this.#shots.filter((s) => now - s.at < (s.d / GUN.speed) * 1000 + 220);
+    for (const s of this.#shots) {
+      const d = ((now - s.at) / 1000) * GUN.speed, at = Math.min(d, s.d);
+      const x = s.x + Math.cos(s.a) * at, y = s.y - HAND + Math.sin(s.a) * at;
+      if (d < s.d) {
+        for (const [back, size, color] of [[9, 1, 'rgba(255,255,255,.35)'], [5, 2, 'rgba(255,240,176,.6)'], [0, 3, '#ffd23c']] as const) { g.fillStyle = color; g.fillRect(Math.round(x - Math.cos(s.a) * back) - 1, Math.round(y - Math.sin(s.a) * back) - 1, size, size); }
+      } else if (s.d < GUN.range) {
+        // Dust where it hit something.
+        const k = (d - s.d) / (GUN.speed * 0.22);
+        g.fillStyle = `rgba(255,246,230,${1 - Math.min(1, k)})`;
+        for (let i = 0; i < 6; i++) g.fillRect(Math.round(x + Math.cos(i * 1.05) * k * 9), Math.round(y + Math.sin(i * 1.05) * k * 9), 2, 2);
+      }
+    }
+    for (const p of this.#pounces) {
+      const t = (now - p.at) / POUNCE, k = t < 1 ? t : 2 - t, from = beastAt(p.prop), d = propDef(p.prop.k);
+      const x = from.x + (p.x - from.x) * k, y = p.prop.y + (p.y - p.prop.y) * k - Math.sin(k * Math.PI) * 14 - k * 16;
+      g.drawImage(propSprite(p.prop.k, p.prop.c, p.prop.v, (p.x < from.x) === (t < 1)), Math.round(x - d.w / 2), Math.round(y - d.h));
+    }
+    g.setTransform(1, 0, 0, 1, 0, 0);
+  }
+  #revolver: HTMLCanvasElement | null = null;
+
+  /** A head on its way off the screen, `t` ms after it left. */
+  #head(a: Avatar, t: number): void {
+    const g = this.#g, s = t / 1000, far = 40 * s + 210 * s * s;
+    if (t > 3000) return;
+    const sprite = lostHeadSprite(a.look), big = 1 + Math.min(1.2, s);
+    g.save();
+    g.translate(a.x + a.ex + Math.cos(a.down!.a) * far, a.y + a.ey - 32 - Math.sin(Math.min(1, s * 1.6) * Math.PI) * 18 + Math.sin(a.down!.a) * far);
+    g.rotate(s * 5 * (Math.cos(a.down!.a) < 0 ? -1 : 1));
+    g.scale(big, big);
+    g.drawImage(sprite, -sprite.width / 2, -sprite.height / 2);
+    g.restore();
   }
 
   #label(text: string, x: number, y: number, u: number, color: string): void {

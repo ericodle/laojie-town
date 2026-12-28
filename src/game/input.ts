@@ -27,13 +27,15 @@ export class Input {
   readonly #anchor: () => { x: number; y: number };
   readonly #tap: (x: number, y: number) => void;
   readonly #use: () => void;
+  readonly #shoot: (again: boolean) => boolean;
 
-  /** `anchor` is where the player is on screen; `tap` receives quick presses; `use` is the E key. */
-  constructor(el: HTMLElement, anchor: () => { x: number; y: number }, tap: (x: number, y: number) => void, use: () => void) {
+  /** `anchor` is where the player is on screen; `tap` receives quick presses; `use` is the E key; `shoot` is the space bar, and says whether that meant anything. */
+  constructor(el: HTMLElement, anchor: () => { x: number; y: number }, tap: (x: number, y: number) => void, use: () => void, shoot: (again: boolean) => boolean) {
     this.#el = el;
     this.#anchor = anchor;
     this.#tap = tap;
     this.#use = use;
+    this.#shoot = shoot;
     window.addEventListener('keydown', this.#down);
     window.addEventListener('keyup', this.#up);
     window.addEventListener('blur', this.#clear);
@@ -83,6 +85,12 @@ export class Input {
     if (e.key === 'Control' || e.key === 'Shift') { if (!typing(e.target)) this.#sneak[e.key] = true; return; }
     this.#reload = e.code === 'KeyR';
     if (e.code === 'KeyE' && !e.repeat && !e.metaKey && !e.altKey && !typing(e.target) && this.enabled) { e.preventDefault(); this.#use(); return; }
+    if (e.code === 'Space' && !e.metaKey && !e.altKey && !typing(e.target) && this.enabled && this.#shoot(e.repeat)) {
+      e.preventDefault();
+      // Otherwise letting go of the key would press whichever button was used last.
+      if (document.activeElement instanceof HTMLButtonElement) document.activeElement.blur();
+      return;
+    }
     if (!KEYS[e.code] || e.metaKey || e.altKey || typing(e.target) || !this.enabled) return;
     e.preventDefault();
     this.#keys.add(e.code);

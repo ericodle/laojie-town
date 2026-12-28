@@ -21,7 +21,7 @@ export const CLOSE = { replaced: 4001, kicked: 4002, full: 4003, denied: 4004, s
 /** Direction of travel: each axis is -1, 0 or 1. `f` is the facing index from FACINGS and `c` is 1 while crouching. */
 export type Motion = { x: number; y: number; dx: number; dy: number; f: number; c: number };
 
-export type Player = Motion & { id: string; name: string; host: boolean; look: Look; gesture: Gesture | null; /** The seat or ride they hold, if any. */ spot: string | null };
+export type Player = Motion & { id: string; name: string; host: boolean; look: Look; gesture: Gesture | null; /** The seat or ride they hold, if any. */ spot: string | null; /** They have been shot: how long until they get up, in ms. Below zero, they are up again and can't be hurt yet. */ down?: number };
 export type ChatLine = { id: number; from: string; name: string; text: string; at: number };
 
 export type ClientMsg =
@@ -41,6 +41,10 @@ export type ClientMsg =
   /** Challenges someone to rock-paper-scissors, or answers their challenge. A hand of -1 declines. */
   | { t: 'duel'; to: string; hand: number }
   | { t: 'scores' }
+  /** Fires the revolver in one of eight directions. */
+  | { t: 'shoot'; dx: number; dy: number }
+  /** Whether they are in the middle of something, where they can neither shoot nor be shot. Pages that never say so are too old to know about revolvers, and nobody is shot there. */
+  | { t: 'busy'; on: boolean }
   | ({ t: 'board' } & BoardMsg)
   | ({ t: 'hall' } & HallMsg)
   | ({ t: 'shop' } & ShopMsg)
@@ -126,7 +130,7 @@ export type GameId = (typeof GAMES)[number];
 export type Score = { game: GameId; name: string; wins: number; best: number };
 
 export type ServerMsg =
-  | { t: 'welcome'; you: string; players: Player[]; chat: ChatLine[]; riddle: string | null }
+  | { t: 'welcome'; you: string; players: Player[]; chat: ChatLine[]; riddle: string | null; /** They were shot, and this is where. */ down?: { ms: number; x: number; y: number } }
   | { t: 'join'; player: Player }
   | { t: 'leave'; id: string }
   | ({ t: 'move'; id: string } & Motion)
@@ -148,6 +152,12 @@ export type ServerMsg =
   | { t: 'riddle'; q: string | null }
   | { t: 'duel'; from: string; name: string }
   | { t: 'note'; text: string }
+  /** Their own revolver. `out` is whether this is a place where it can be used. */
+  | { t: 'armed'; rounds: number; news: 'new' | 'refill' | null; out: boolean }
+  /** A shot at angle `a`, which scenery stops after `d` pixels. */
+  | { t: 'shot'; id: string; x: number; y: number; a: number; d: number }
+  /** Someone was shot, or attacked by an animal for shooting at it. `a` is the way their head goes. */
+  | { t: 'killed'; id: string; by: string | null; beast: { k: string; x: number; y: number } | null; x: number; y: number; a: number; ms: number }
   | { t: 'scores'; rows: Score[] }
   | { t: 'matches'; list: Match[] }
   /** A board game changed because of what `by` did. */

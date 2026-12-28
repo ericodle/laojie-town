@@ -576,7 +576,7 @@ function drawHeld(px: Px, look: Look, hand: Pt, head: Pt, out: number): void {
 }
 
 /** Renders one frame. `facing` indexes FACINGS: front, right, back, left. */
-export function renderCharacter(look: Look, pose: Pose, facing: number, lift: readonly [number, number] = [0, 0]): Px {
+export function renderCharacter(look: Look, pose: Pose, facing: number, lift: readonly [number, number] = [0, 0], headless = false): Px {
   const px = new Px(CHAR_W, CHAR_H);
   const side = facing === 1 || facing === 3;
   const view: View = facing === 0 ? 'front' : facing === 2 ? 'back' : 'side';
@@ -595,17 +595,20 @@ export function renderCharacter(look: Look, pose: Pose, facing: number, lift: re
   const hand = swap ? rig.lHand : rig.rHand;
   const held = () => drawHeld(px, look, hand, rig.head, side ? 1 : swap ? -1 : 1);
 
-  if (view === 'front') { drawBack(px, look, rig, view); drawHairBehind(px, look, rig.head, view); }
-  if (view === 'side') { drawBack(px, look, rig, view); drawHairBehind(px, look, rig.head, view); arms.r(); }
+  if (view !== 'back') { drawBack(px, look, rig, view); if (!headless) drawHairBehind(px, look, rig.head, view); }
+  if (view === 'side') arms.r();
   if (view === 'back') { held(); arms.l(); arms.r(); }
   drawLeg(px, look, rig.rHip, rig.rKnee, rig.rFoot, view);
   drawLeg(px, look, rig.lHip, rig.lKnee, rig.lFoot, view);
   drawTorso(px, look, rig, view);
   if (view === 'back') { drawNeck(px, look, rig, view); drawBack(px, look, rig, view); }
-  drawHead(px, look, rig.head, view, p);
-  if (view === 'back') drawHairBehind(px, look, rig.head, view);
-  drawEars(px, look, rig.head, view);
-  drawHat(px, look, rig.head, view);
+  if (headless) px.part((q) => q.rect(rig.neck.x - 2, rig.neck.y - 3, 5, 4, rgb(look.skin)));
+  else {
+    drawHead(px, look, rig.head, view, p);
+    if (view === 'back') drawHairBehind(px, look, rig.head, view);
+    drawEars(px, look, rig.head, view);
+    drawHat(px, look, rig.head, view);
+  }
   if (view !== 'back') {
     drawNeck(px, look, rig, view);
     if (view === 'front') arms.r();
@@ -614,6 +617,25 @@ export function renderCharacter(look: Look, pose: Pose, facing: number, lift: re
     if (view === 'front' || swap) held();
   }
   return facing === 3 ? px.flipped() : px;
+}
+
+/** Just the head, parted from its owner: crosses for eyes, and not happy about it. */
+export function renderLostHead(look: Look): Px {
+  const px = new Px(CHAR_W, CHAR_H), h = { x: CHAR_W / 2, y: CHAR_H / 2 }, pose = { ...REST, eyes: 1, mouth: 3 };
+  drawHairBehind(px, look, h, 'front');
+  drawHead(px, { ...look, glasses: 'none', brows: 'none' }, h, 'front', pose);
+  drawEars(px, look, h, 'front');
+  drawHat(px, look, h, 'front');
+  const skin = rgb(look.skin);
+  for (const k of [-1, 1]) {
+    px.rect(h.x + k * 4 - 2, h.y - 1, 5, 5, skin);
+    for (const d of [-1, 0, 1]) { px.set(h.x + k * 4 + d, h.y + 1 + d, 0x2a1a33); px.set(h.x + k * 4 + d, h.y + 1 - d, 0x2a1a33); }
+  }
+  px.rect(h.x - 3, h.y + 4, 7, 3, skin);
+  px.rect(h.x - 1, h.y + 4, 3, 1, 0x2a1a33);
+  px.set(h.x - 2, h.y + 5, 0x2a1a33);
+  px.set(h.x + 2, h.y + 5, 0x2a1a33);
+  return px;
 }
 
 /** Idle and walking poses. `phase` runs 0-3 through a stride. */

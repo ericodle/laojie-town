@@ -19,7 +19,7 @@ export default defineConfig(({ mode }) => {
         // Per address, which a whole household may share. Each entry costs a database call, so strangers can't be allowed to make thousands.
         DOOR: bindings.rateLimit({ namespace: '7301', simple: { limit: 240, period: 60 } }),
       },
-      exports: { Room: exports.durableObject({ storage: 'sqlite' }), Meter: exports.durableObject({ storage: 'sqlite' }) },
+      exports: { Room: exports.durableObject({ storage: 'sqlite' }), Meter: exports.durableObject({ storage: 'sqlite' }), Armory: exports.durableObject({ storage: 'sqlite' }) },
       // Request logs would include the sign-in token that comes with every WebSocket, so only our own messages are kept.
       observability: { enabled: true, logs: { enabled: true, invocationLogs: false }, traces: { enabled: true, headSamplingRate: 0.1 } },
     },

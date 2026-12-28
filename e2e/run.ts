@@ -622,6 +622,11 @@ try {
     if (i === 1) { await host.waitForTimeout(300); await shot(host, '42-chess'); }
   }
   assert.deepEqual(latest().end, { winner: 1, why: 'checkmate' });
+  // The winner gets a revolver, or a full one.
+  await again.wait('the first prize', (o) => o.t === 'armed' && o.news === 'new' && o.rounds === 6 && !o.out);
+  if (white) await again.wait('the second', (o) => o.t === 'armed' && o.news === 'refill');
+  else { await host.getByRole('dialog', { name: 'You won a revolver' }).waitFor(); await host.waitForTimeout(300); await shot(host, '47-prize'); await host.getByRole('button', { name: 'Got it' }).click(); }
+  again.send({ t: 'shoot', dx: 1, dy: 0 });
   await host.getByText(/^(You win|Ming wins) by checkmate/).waitFor();
   await host.getByRole('button', { name: 'All games' }).click();
   await host.getByRole('region', { name: 'Finished' }).waitFor();
@@ -640,6 +645,138 @@ try {
   await shot(host, '45-table');
   outsider.ws.close();
   again.ws.close();
+
+  step('the revolver: won at the board, used on the street');
+  {
+    assert.equal(again.got.some((o) => o.t === 'shot'), false, 'it won’t fire indoors');
+    /** Wins someone a game that lasts three moves, unless they walked out before it ended. */
+    const arm = async (token: string, id: string, end: 'stays' | 'leaves' | 'is out') => {
+      const winner = await ming.enter(parlor, token), loser = await ming.enter(parlor);
+      winner.send({ t: 'board', go: 'list' });
+      loser.send({ t: 'board', go: 'list' });
+      await loser.wait('the list', (o) => o.t === 'matches');
+      winner.send({ t: 'board', go: 'new', kind: 'chess' });
+      const last = () => loser.got.filter((o) => o.t === 'match').pop()?.match as Match | undefined;
+      await until('the new game', () => last()?.seats.some((p) => p?.id === id) ?? false);
+      const n = last()!.id;
+      loser.send({ t: 'board', go: 'join', id: n });
+      await until('both seats', () => !last()!.seats.includes(null));
+      for (const [i, [from, to]] of [[52, 36], [12, 28], [62, 45]].entries()) {
+        ((last()!.seats[i % 2]!.id === id) ? winner : loser).send({ t: 'board', go: 'move', id: n, n: i, from, to });
+        await until('the move', () => last()!.moves === i + 1);
+      }
+      if (end !== 'stays') { winner.ws.close(); await loser.wait('them to leave', (o) => o.t === 'leave' && o.id === id); }
+      const outside = end === 'is out' ? await ming.enter(street, token) : null;
+      loser.send({ t: 'board', go: 'resign', id: n });
+      await until('the end', () => last()!.end !== null);
+      if (end !== 'leaves') await (outside ?? winner).wait('the prize', (o) => o.t === 'armed' && o.news === 'new' && o.rounds === 6 && o.out === Boolean(outside));
+      outside?.ws.close();
+      winner.ws.close();
+      loser.ws.close();
+    };
+    const meiToken = await host.evaluate(() => { for (const k of Object.keys(localStorage)) { const t = /"access_token":"([^"]+)"/.exec(localStorage.getItem(k) ?? ''); if (t) return t[1]; } return ''; });
+    const ada = await bot('Ada'), bo = await bot('Bo'), tom = await bot('Tom');
+    // Out of the line of fire.
+    m.send({ t: 'move', x: 60, y: 420, dx: 0, dy: 0, f: 0 });
+    await arm(meiToken, mei, 'leaves');
+    await arm(ada.token, ada.id, 'stays');
+    await arm(bo.token, bo.id, 'is out');
+
+    // Mei finds out when she next goes out.
+    const X = 31 * 16 + 8, Y = 18 * 16 + 8;
+    await host.evaluate((id) => localStorage.setItem('laojie:place', id), street);
+    await stand(X, Y);
+    if (white) { await host.getByRole('dialog', { name: 'You won a revolver' }).waitFor(); await host.waitForTimeout(300); await shot(host, '47-prize'); await host.getByRole('button', { name: 'Got it' }).click(); } else await host.getByText('Your revolver is loaded again: 6 bullets.').waitFor();
+    const at = async (who: typeof ming, x: number, y: number) => { const c = await who.enter(street); c.send({ t: 'busy', on: false }); c.send({ t: 'move', x, y, dx: 0, dy: 0, f: 0 }); return c; };
+    const target = await at(tom, X + 34, Y), witness = await at(ada, X - 60, Y + 30);
+    await host.getByRole('button', { name: 'Shoot. Bullets left: 6' }).waitFor();
+    await host.keyboard.down('KeyD');
+    await host.waitForTimeout(60);
+    await host.keyboard.up('KeyD');
+    await host.waitForTimeout(200);
+    await shot(host, '48-aim');
+    await host.keyboard.press('Space');
+    await host.waitForTimeout(90);
+    await shot(host, '49-shot');
+    await witness.wait('the hit', (o) => o.t === 'killed' && o.id === tom.id && o.by === mei && !o.beast);
+    await host.waitForTimeout(300);
+    await shot(host, '50-head');
+    await host.getByRole('button', { name: 'Shoot. Bullets left: 5' }).waitFor();
+    await host.getByText('You got Tom!').waitFor();
+    await host.waitForTimeout(900);
+    await shot(host, '51-down');
+    // The dead don't walk, and leaving doesn't bring them back.
+    const quiet = witness.got.length;
+    target.send({ t: 'move', x: X + 200, y: Y, dx: 1, dy: 0, f: 1 });
+    target.send({ t: 'shoot', dx: -1, dy: 0 });
+    await host.waitForTimeout(400);
+    assert.equal(witness.got.slice(quiet).some((o) => o.t === 'move' || o.t === 'shot'), false);
+    target.ws.close();
+    const back = await tom.enter(street);
+    assert.ok(back.got[0].down.ms > 40000 && Math.abs(back.got[0].down.x - X - 34) < 3, 'still down, and in the same spot');
+
+    // Someone sitting down is hit where they are seen, not where they stood before. A line left in the water is no excuse, and an old page is left alone.
+    const stool = spots.find((p) => p.k === 'table')!, eater = await bot('Sam'), old = await (await bot('Old')).enter(street);
+    const diner = await at(eater, stool.x + 5, stool.y + 60);
+    diner.send({ t: 'use', spot: spot('table', 0) });
+    old.send({ t: 'move', x: stool.x - 12, y: stool.y, dx: 0, dy: 0, f: 0 });
+    witness.send({ t: 'fish', go: 'cast', f: 0 });
+    await witness.wait('the bite', (o) => o.t === 'bite');
+    witness.send({ t: 'move', x: stool.x - 25, y: stool.y, dx: 0, dy: 0, f: 1 });
+    witness.send({ t: 'shoot', dx: 1, dy: 0 });
+    await witness.wait('the diner', (o) => o.t === 'killed' && o.id === eater.id && o.by === ada.id);
+    diner.ws.close();
+    old.ws.close();
+
+    // Shooting at a cat is a mistake.
+    const kitty = spots.find((p) => p.k === 'cat')!, hunter = await at(bo, kitty.x + 9, kitty.y + 34);
+    await stand(kitty.x + 40, kitty.y + 40);
+    await host.waitForTimeout(500);
+    hunter.send({ t: 'shoot', dx: 0, dy: -1 });
+    await witness.wait('the cat', (o) => o.t === 'killed' && o.id === bo.id && o.by === null && o.beast.k === 'cat');
+    await host.waitForTimeout(330);
+    await shot(host, '52-cat');
+    await host.getByText('shot at a street cat. The street cat won.').waitFor();
+
+    // Nobody is shot while they are busy. After that, Mei's luck runs out.
+    await stand(X, Y);
+    witness.send({ t: 'move', x: X + 34, y: Y, dx: 0, dy: 0, f: 3 });
+    await host.getByRole('button', { name: 'Your character' }).click();
+    await host.waitForTimeout(300);
+    witness.send({ t: 'shoot', dx: -1, dy: 0 });
+    await until('the shot', () => witness.got.filter((o) => o.t === 'shot' && o.id === ada.id).length === 2);
+    await host.waitForTimeout(900);
+    assert.equal(witness.got.some((o) => o.t === 'killed' && o.id === mei), false, 'she was getting changed');
+    await host.getByRole('button', { name: 'Close Your character' }).click();
+    await host.waitForTimeout(300);
+    witness.send({ t: 'shoot', dx: -1, dy: 0 });
+    const hell = host.getByRole('alertdialog', { name: 'Ada shot you' });
+    await hell.waitFor();
+    const fell = Date.now();
+    await host.waitForTimeout(700);
+    await shot(host, '53-underworld');
+    await host.setViewportSize({ width: 390, height: 844 });
+    await host.waitForTimeout(400);
+    await shot(host, '53-underworld-phone');
+    // Reloading the page is no way out.
+    await host.reload();
+    await host.getByRole('button', { name: /^Enter / }).click();
+    await host.getByRole('alertdialog').waitFor();
+    await until('Tom to be up again', () => { back.send({ t: 'move', x: X + 90, y: Y + 40, dx: 0, dy: 0, f: 3 }); return witness.got.slice(quiet).some((o) => o.t === 'move' && o.id === tom.id); }, 60000);
+    await host.getByRole('alertdialog').waitFor({ state: 'detached', timeout: 65000 });
+    assert.ok(Date.now() - fell > 59000 && Date.now() - fell < 63000, 'a minute, no more and no less');
+    // Five seconds in which nothing can hurt her.
+    const shots = () => witness.got.filter((o) => o.t === 'shot' && o.id === ada.id).length, fired = shots();
+    witness.send({ t: 'shoot', dx: -1, dy: 0 });
+    await until('another shot', () => shots() > fired);
+    await shot(host, '54-back-phone');
+    await host.setViewportSize({ width: 1280, height: 800 });
+    await host.waitForTimeout(1200);
+    assert.equal(witness.got.filter((o) => o.t === 'killed' && o.id === mei).length, 1);
+    await host.keyboard.press('Space');
+    await witness.wait('Mei shooting back', (o) => o.t === 'shot' && o.id === mei && witness.got.indexOf(o) > fired);
+    for (const b of [back, witness, hunter]) b.ws.close();
+  }
 
   step('the martial hall: training, a bout, and a place on the ladder');
   const dojo = sql(`select id from places where street = '${street}' and name like '%Martial Hall'`);

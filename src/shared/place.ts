@@ -151,6 +151,8 @@ export function blocked(m: Mask, x: number, y: number): boolean {
 }
 
 export const SPEED = 78;
+/** How much slower sneaking is. */
+export const SNEAK = 0.45;
 
 /** Advances a walker, sliding along whichever axis is still free. Short steps prevent tunneling. */
 export function walk(m: Mask, pos: { x: number; y: number }, dx: number, dy: number, seconds: number, pace = 1): void {

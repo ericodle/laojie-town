@@ -12,6 +12,7 @@ import { MAX_CHAT, type ChatLine, type HallState, type Score, type ShopState } f
 import { Problem, Sheet, Sprite, useTask } from './bits.tsx';
 import { Boards } from './boards.tsx';
 import { Builder } from './builder.tsx';
+import { Prize, ShootButton, Underworld } from './gun.tsx';
 import { Hall } from './hall.tsx';
 import { Help } from './home.tsx';
 import { ClawMachine, GameBoard, Hands } from './games.tsx';
@@ -23,6 +24,9 @@ import { Studio } from './studio.tsx';
 import { Wardrobe } from './wardrobe.tsx';
 
 type Panel = 'places' | 'people' | 'wardrobe' | 'studio' | 'residents' | 'menu' | 'games' | 'claw' | 'boards' | 'hall' | 'shop' | null;
+
+/** Nobody is shot while they are at one of these. */
+const BUSY: ReadonlySet<string> = new Set(['wardrobe', 'studio', 'residents', 'claw', 'boards', 'hall', 'shop']);
 
 function Chat({ lines, muted, me, host, ready, onSend, onDelete }: { lines: ChatLine[]; muted: Set<string>; me: string; host: boolean; ready: boolean; onSend: (t: string) => boolean; onDelete: (id: number) => void }) {
   const [text, setText] = useState('');
@@ -101,6 +105,9 @@ export function World({ profile, start: door, onProfile, onHome }: { profile: Pr
   });
   const voice = useVoice({ place: here?.id ?? '', me: profile.id, muted, send: (m) => game.current?.play(m) ?? false, sound: (p) => game.current?.sound(p), say: (t) => setToast(t) });
   useEffect(() => { if (game.current) game.current.talking = voice.talking; });
+  const [gun, setGun] = useState<{ rounds: number; out: boolean } | null>(null);
+  const [won, setWon] = useState(false);
+  const [slain, setSlain] = useState<{ until: number; by: string } | null>(null);
   const going = useRef(false);
 
   const say = useCallback((t: string) => setToast(t), []);
@@ -184,15 +191,25 @@ export function World({ profile, start: door, onProfile, onHome }: { profile: Pr
         } else if (m.t === 'unmatch') setMatches((old) => old.filter((o) => o.id !== m.id));
         else setTimeout(() => setPrize(m.e), 500);
       },
+      armed: (m) => {
+        setGun({ rounds: m.rounds, out: m.out });
+        if (m.news === 'new') setWon(true); else if (m.news) say(`You won! Your revolver is loaded again: ${m.rounds} bullets.`);
+      },
+      slain: (ms, by) => setSlain(ms === null ? null : { until: performance.now() + ms, by: !by ? 'You were shot' : 'beast' in by ? `The ${by.beast} got you` : `${by.name} shot you` }),
+      killed: (who, by, beast) => {
+        const line = by ? { from: by.id, name: by.name, text: `shot ${who.name}.` } : { from: who.id, name: who.name, text: `shot at a ${beast}. The ${beast} won.` };
+        setLines((old) => [...old, { id: --events.current, ...line, at: Date.now() }].slice(-150));
+        if (by?.id === profile.id) say(`You got ${who.name}!`);
+      },
       slow: () => say('Slow down a little. That message wasn’t sent.'),
       updated: () => refresh(() => { if (!profile.host) say('The host just changed this place.'); }),
     });
     game.current = g;
     g.onSound = voice.hear;
-    return () => { g.dispose(); game.current = null; setOffer(null); setRiddle(null); setDuel(null); setMatches([]); setHall(null); setShop(null); photos.reset(); };
+    return () => { g.dispose(); game.current = null; setOffer(null); setRiddle(null); setDuel(null); setMatches([]); setHall(null); setShop(null); setGun(null); setSlain(null); photos.reset(); };
   }, [here?.id, profile.name, profile.look, profile.host, round]);
 
-  useEffect(() => { if (game.current) { game.current.paused = Boolean(panel || editing || picked || photos.draft || photos.open); game.current.asleep = Boolean(editing); } });
+  useEffect(() => { if (game.current) { game.current.paused = Boolean(panel || editing || picked || photos.draft || photos.open || won); game.current.busy = Boolean(editing || voice.phase !== 'off' || (panel && BUSY.has(panel))); game.current.asleep = Boolean(editing); } });
 
   const mute = (id: string) => {
     if (muted.has(id)) muted.delete(id); else muted.add(id);
@@ -233,6 +250,7 @@ export function World({ profile, start: door, onProfile, onHome }: { profile: Pr
         <Chat lines={lines} muted={muted} me={profile.id} host={profile.host} ready={status.s === 'open'} onSend={(t) => game.current?.chat(t) ?? false} onDelete={(id) => game.current?.unchat(id)} />
       </footer>
       {offer && status.s === 'open' && <button class="primary offer" lang="zh-Hant-TW" onClick={(e) => { e.currentTarget.blur(); game.current?.use(); }}>{offer}<kbd>E</kbd></button>}
+      {gun?.out && status.s === 'open' && !slain && <ShootButton left={gun.rounds} onShoot={() => game.current?.shoot()} />}
       {riddle && status.s === 'open' && <p class="riddle" role="status"><b>Lantern riddle: answer in the chat</b>{riddle}</p>}
       {duel && <div class="challenge" role="dialog" aria-label={`${duel.name} challenges you`}>
         <b>{duel.name} challenges you to rock, paper, scissors!</b>
@@ -241,6 +259,8 @@ export function World({ profile, start: door, onProfile, onHome }: { profile: Pr
       </div>}
       <VoiceLayer voice={voice} here={people.length} ready={status.s === 'open'} covered={Boolean(panel || editing || picked)} />
       <PhotoLayer photos={photos} others={people.length - 1} ready={status.s === 'open'} />
+      {won && <Prize onClose={() => setWon(false)} />}
+      {slain && <Underworld {...slain} />}
       {toast && <p class="toast" role="status">{toast}</p>}
 
       {target && <Sheet title={target.name} onClose={() => setPicked(null)}>
